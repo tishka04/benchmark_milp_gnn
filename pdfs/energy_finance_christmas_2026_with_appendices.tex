@@ -1,0 +1,625 @@
+% Compile from pdfs/ with Tectonic or run pdfLaTeX twice.
+% The three logo files are in energy_finance_logos/ beside this source.
+% All charts, tables and their underlying values are editable below.
+% \note entries are English presenter notes. The suggested times total 20 minutes.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs,array,graphicx,tikz}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{ink}{HTML}{173249}
+\definecolor{teal}{HTML}{006E70}
+\definecolor{ochre}{HTML}{9C501F}
+\definecolor{muted}{HTML}{455D69}
+\definecolor{grid}{HTML}{D4E0E2}
+\definecolor{tint}{HTML}{E8F2F1}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=teal}
+\setbeamercolor{frametitle}{fg=ink,bg=white}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{headline}{}
+\setbeameroption{hide notes}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamerfont{frametitle}{series=\bfseries,size=\fontsize{17.5}{20}}
+\setbeamertemplate{frametitle}{%
+  \vspace*{1.8mm}\par
+  {\usebeamerfont{frametitle}\color{ink}\insertframetitle\par}%
+  \vspace*{1.4mm}}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox to \paperwidth{\hskip9mm%
+    \color{muted}\fontsize{8.2}{9}\selectfont\insertsectionhead%
+    \hfill\insertframenumber\,/\,\inserttotalframenumber\hskip9mm}%
+  \vskip2.6mm}
+\newcommand{\lead}[1]{{\fontsize{12.2}{14.5}\selectfont #1\par}}
+\newcommand{\tagline}[1]{{\color{teal}\bfseries #1\par}}
+\newcommand{\captionline}[1]{{\color{muted}\fontsize{9.3}{11}\selectfont #1\par}}
+\newcommand{\conclude}[1]{\par\vfill{\color{grid}\rule{\linewidth}{0.65pt}\par}%
+  \par\vspace{1.6mm}{\color{ink}\bfseries #1\par}\par\vspace{1mm}}
+\newcommand{\bigvalue}[1]{{\color{teal}\fontsize{25}{27}\selectfont\bfseries #1\par}}
+\newcommand{\tthead}[1]{\textcolor{teal}{\bfseries #1}}
+\newcommand{\keyrow}[2]{\noindent\begin{minipage}[t]{.24\linewidth}%
+  \tthead{#1}\end{minipage}\hfill\begin{minipage}[t]{.73\linewidth}%
+  \raggedright #2\end{minipage}\par}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\graphicspath{{energy_finance_logos/}{pdfs/energy_finance_logos/}}
+\title{Choosing scenarios and solvers for power system flexibility studies}
+\author{Th\'eotime Coudray}
+\institute{UMI SOURCE, UVSQ / IRD, Universit\'e Paris-Saclay}
+\date{Energy Finance Christmas 2026}
+\hypersetup{pdftitle={Choosing scenarios and solvers for power system flexibility studies},
+  pdfauthor={Th\'eotime Coudray},pdfsubject={Energy Finance Christmas 2026}}
+
+\begin{document}
+\begin{frame}[plain,noframenumbering]
+  \vspace*{1mm}
+  {\color{teal}\bfseries\insertdate\par}
+  \par\vspace{6mm}
+  {\color{ink}\fontsize{23.5}{27}\selectfont\bfseries
+  Choosing scenarios and solvers\\for power system flexibility studies\par}
+  \par\vspace{2.8mm}
+  {\color{muted}\fontsize{13.5}{16}\selectfont
+  Mixed-integer optimisation and graph neural networks under a deadline\par}
+  \par\vspace{6mm}
+  {\large\bfseries\insertauthor\par}
+  \par\vspace{0.7mm}{\small\insertinstitute\par}
+  \par\vspace{1mm}{\small\color{muted}Papers 1 and 2 with St\'ephane Goutte\par}
+  \vfill
+  {\color{grid}\rule{\linewidth}{0.65pt}\par}\par\vspace{2.3mm}
+  \hbox to \linewidth{\includegraphics[width=3.38cm]{powdev.png}\hfill
+    \raisebox{-.14cm}{\includegraphics[height=1.03cm]{tase.png}}\hfill
+    \raisebox{.02cm}{\includegraphics[width=3.6cm]{umi_source.png}}}
+  \par\vspace{1.4mm}
+  \note{0:30. Thank the organisers and St\'ephane Goutte. Introduce the PowDev
+  programme. The first two papers are joint work with St\'ephane Goutte.
+  The third is my own work. The common theme is a choice a planning team
+  has to make before it knows the outcome of an optimisation run.}
+\end{frame}
+
+\section{Power system flexibility}
+\begin{frame}[t]{When does a grid need flexibility?}
+  \lead{Wind and solar change how much demand other resources must cover.}
+  \par\vspace{3mm}
+  \begin{columns}[T,onlytextwidth]
+  \begin{column}{.63\textwidth}
+  \captionline{One simulated day on a 56-zone grid (GW)}
+  \par\vspace{1mm}
+  % Paper 1 fixed-grid pilot, day_019 (seed 657234424). Aggregated hourly
+  % demand and demand minus available wind and solar, in GW. Values shown
+  % to 0.001 GW. Horizontal coordinates are model hours 0 through 23.
+  \begin{tikzpicture}[x=.35cm,y=.225cm, every node/.style={font=\scriptsize}]
+    \foreach \y in {0,4,8,12} {
+      \draw[grid] (0,\y)--(23,\y);
+      \node[left,text=muted] at (0,\y){\y};}
+    \foreach \x in {0,6,12,18,23}
+      \node[below,text=muted] at (\x,0){\x};
+    \draw[ink,line width=1.25pt,line join=round] plot coordinates {
+      (0,9.469)(1,9.234)(2,9.269)(3,10.654)(4,10.409)(5,11.347)
+      (6,10.897)(7,11.306)(8,10.547)(9,11.438)(10,10.877)(11,10.113)
+      (12,10.054)(13,10.328)(14,10.172)(15,9.665)(16,10.115)(17,11.343)
+      (18,11.733)(19,12.918)(20,11.848)(21,11.964)(22,11.005)(23,9.757)};
+    \draw[teal,line width=1.55pt,line join=round] plot coordinates {
+      (0,4.332)(1,2.615)(2,2.874)(3,4.206)(4,4.851)(5,5.300)
+      (6,5.490)(7,4.881)(8,4.120)(9,5.999)(10,3.301)(11,3.506)
+      (12,3.190)(13,4.582)(14,3.156)(15,2.523)(16,2.497)(17,3.913)
+      (18,3.257)(19,4.946)(20,3.735)(21,4.492)(22,4.864)(23,3.953)};
+    \fill[ink] (19,12.918) circle (2pt);
+    \node[above left,inner sep=2pt,text=ink,font=\scriptsize\bfseries] at (19,12.918){Demand};
+    \fill[teal] (9,5.999) circle (2pt);
+    \node[above right,inner sep=2pt,text=teal,font=\scriptsize\bfseries] at (9,5.999){Residual demand};
+    \node[below=3.5mm,text=muted] at (11.5,0){Hour of the simulated day};
+  \end{tikzpicture}
+  \end{column}
+  \begin{column}{.33\textwidth}
+    \tagline{09:00}\par\vspace{0.6mm}
+    Residual demand peaks at \textbf{6.0 GW} after subtracting available wind and solar.
+    \par\vspace{3mm}
+    \tagline{19:00}\par\vspace{0.6mm}
+    Total demand reaches its peak of \textbf{12.9 GW}, ten hours later.
+  \end{column}
+  \end{columns}
+  \conclude{A schedule must cover the remaining demand hour by hour, using generation,
+  storage, exchanges and flexible consumption.}
+  \note{1:45. Start from two peaks on the same simulated day. Netting off wind
+  and solar changes both the height and the timing of the peak. The energy in a
+  battery or a hydro reservoir is finite, and a transmission line constrains
+  how much neighbouring zones can help. The model therefore chooses a sequence
+  of actions. We will return to this day in Paper 1. A national or zonal
+  aggregate peak by itself cannot tell us which individual zones are constrained.}
+\end{frame}
+
+\begin{frame}[t]{Which scenarios and solvers should we choose?}
+  \lead{A planning team can simulate hundreds of grid conditions. It can inspect
+  only a fraction of the schedules, and each run has a deadline.}
+  \par\vspace{5mm}
+  \keyrow{Paper 1}{\textbf{Choose scenarios.} Which cases would an operator, an economist
+  or a climate analyst want to examine?}
+  \par\vspace{3.5mm}
+  \keyrow{Paper 2}{\textbf{Compare solvers.} Which method meets a stated service or
+  cost requirement in the time available?}
+  \par\vspace{3.5mm}
+  \keyrow{Paper 3}{\textbf{Select a solver.} For a new day, can we identify that method
+  before running it?}
+  \conclude{Each choice uses the same physical problem. What changes is the decision the
+  schedule must support.}
+  \note{1:10. A day-ahead decision can have a computing deadline of seconds or minutes.
+  These are two different clocks. An economist may accept small service deviations
+  for a comparison, while a grid operator may require service as a binding condition.
+  Paper 1 varies the weight placed on each outcome. Paper 2 studies explicit
+  acceptance thresholds. Paper 3 must predict which method will meet them.}
+\end{frame}
+
+\section{Paper 1 \enspace/\enspace Critical for Whom?}
+\begin{frame}[t]{Critical for whom?}
+  \lead{With room to review \textbf{one case in ten}, which operating plans should
+  a planning team examine?}
+  \par\vspace{3mm}
+  {\renewcommand{\arraystretch}{1.18}\setlength{\tabcolsep}{0pt}
+  \begin{tabular}{@{}L{4.55cm}L{9.4cm}@{}}
+    \toprule
+    \tthead{Reviewer's priority} & \tthead{What would raise concern?}\\
+    \midrule
+    Grid operator & A large share of demand goes unserved.\\
+    Planning economist & Operating cost exceeds the best known feasible cost for that case.\\
+    Climate-policy analyst & High direct thermal emissions per MWh served.\\
+    Study manager & The run uses most of its computing allowance.\\
+    Planning panel & Several of these outcomes are poor when weighted equally.\\
+    \bottomrule
+  \end{tabular}}
+  \conclude{All five reviewers assess the same schedule. Each gives different
+  weight to service, cost, computing time and emissions.}
+  \note{1:30. Joint work with St\'ephane Goutte. The first four profiles place
+  60 percent on the named outcome and divide the remaining weight equally.
+  The panel gives each outcome 25 percent. All four outcomes are normalised
+  so a high score signals high priority for review. Direct emissions are
+  approximated from internal thermal generation per MWh served with a common
+  emissions factor. Imports are outside this emissions measure. The economist
+  asks whether a cheaper schedule exists under the same conditions, a different
+  question from whether the system day is intrinsically expensive.}
+\end{frame}
+
+\begin{frame}[t]{What can planners predict before scheduling?}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.31\textwidth}
+      \bigvalue{600}
+      \tagline{Development cases}\par\vspace{1mm}
+      Synthetic grid-days across six families, with 4 to 170 zones.
+    \end{column}
+    \begin{column}{.31\textwidth}
+      \bigvalue{400}
+      \tagline{Independent cases}\par\vspace{1mm}
+      New systems test whether the rankings carry over as grids and operating conditions change.
+    \end{column}
+    \begin{column}{.30\textwidth}
+      \bigvalue{30}
+      \tagline{Days on one grid}\par\vspace{1mm}
+      Hold 56 zones and their assets fixed. Change hourly demand, wind and solar.
+    \end{column}
+  \end{columns}
+  \par\vspace{4mm}
+  {\color{grid}\rule{\linewidth}{0.65pt}\par}\par\vspace{1.6mm}
+  \keyrow{Before the run}{Use 22 indicators of resources, demand and model structure
+  to predict which cases each reviewer will flag.}
+  \par\vspace{2.3mm}
+  \keyrow{After the run}{Score the plans from separate mixed-integer linear program
+  (MILP) runs at 5, 10, 30, 60 and 120 seconds. Compare the predicted and observed shortlists.}
+  \note{1:45. Each development system is run afresh with five different
+  deadlines: 5, 10, 30, 60 and 120 seconds. The dispatch model can penalise
+  unserved demand, so physical validity alone does not establish that all
+  demand is served. No valid output by the deadline gives every profile the
+  maximum concern score. Twelve indicators describe flexibility, supply and
+  demand; ten describe the scheduling problem. Forecasts are developed with
+  cross-validation by case and evaluated on new systems. On the fixed grid
+  each day has separate 30- and 120-second runs and a longer cost-reference run.}
+\end{frame}
+
+\begin{frame}[t]{Changing the review priority changes the shortlist}
+  \lead{Both reviewers rank the \textbf{same 600 schedules} from the two-minute
+  runs. For each schedule, cost and unserved energy are identical in both rankings.}
+  \par\vspace{3mm}
+  The service and cost reviewers choose \textbf{51 of the same scenarios} for
+  their lists of 60. They fill the remaining nine places with different scenarios.
+  \par\vspace{2mm}
+  {\renewcommand{\arraystretch}{1.30}\setlength{\tabcolsep}{4pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+    \toprule
+    \tthead{Scenarios in each group} & \tthead{Median unserved energy} & \tthead{Median cost overrun}\\
+    \midrule
+    9 on the service list only & \textbf{975 MWh} & 27.5\%\\
+    9 on the cost list only & 398 MWh & \textbf{50.7\%}\\
+    \bottomrule
+  \end{tabular*}}
+  \par\vspace{1.5mm}
+  \captionline{Across all five review priorities, 48 scenarios appear on every list.}
+  \conclude{The medians differ because each row describes a different group of nine scenarios.}
+  \note{2:00. Imagine a spreadsheet with one row per scenario. Each row records
+  the cost and unserved energy of the schedule computed at the 120-second
+  deadline. The service reviewer and the cost reviewer apply different weights
+  to those same measurements and sort the rows by their respective scores.
+  Fifty-one scenarios appear in both top-60 lists. The first table row describes
+  the nine scenarios that enter only the service list. The second row describes
+  nine other scenarios that enter only the cost list. The 975 and 398 MWh
+  figures are medians over those two distinct groups. Each schedule's cost
+  overrun is measured against the best known feasible cost for its own scenario.}
+\end{frame}
+
+\begin{frame}[t]{The forecasts work best for computing time}
+  \lead{Of 40 priority cases on new systems, how many did each forecast identify?}
+  \par\vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+  \begin{column}{.62\textwidth}
+  % main_VT.tex, Table "How many priority cases would a reviewer find...?"
+  \begin{tikzpicture}[x=.135cm,y=.60cm, every node/.style={font=\small}]
+    \foreach \v in {0,10,20,30,40}{
+      \draw[grid] (\v,.65)--(\v,5.43);
+      \node[below,text=muted,font=\scriptsize] at (\v,.55){\v};}
+    \foreach \yy/\vv/\lab in {5/10/Service,4/7/Cost,3/16/Computing time,2/9/Direct emissions,1/11/Balanced}{
+      \node[left,inner xsep=4pt,text=ink] at (0,\yy){\lab};
+      \fill[teal] (0,\yy-.22) rectangle (\vv,\yy+.22);
+      \node[right,font=\small\bfseries,text=ink] at (\vv,\yy){\vv};}
+    \draw[ochre,dashed,line width=1.0pt] (4,.66)--(4,5.40);
+  \end{tikzpicture}
+  \captionline{Random selection would recover 4 on average (dashed line).}
+  \end{column}
+  \begin{column}{.34\textwidth}
+    \tagline{An independent test}\par\vspace{1mm}
+    In each of four batches of 100 systems, each forecast picked ten cases
+    before the two-minute run.
+    \par\vspace{3mm}
+    Even the best result, \textbf{16 of 40}, leaves 24 priority cases unseen.
+  \end{column}
+  \end{columns}
+  \conclude{Early indicators can guide a limited review. Their coverage depends
+  on what the reviewer is looking for.}
+  \note{1:35. These are the forecasts tailored to the five targets and using
+  22 indicators. Compare each forecast with its own observed shortlist. Random
+  selection of ten among 100 cases with ten true priorities finds one on
+  average, giving four in total. At 120 seconds the balanced forecast found
+  13 time-priority cases, three fewer than the tailored model. For cost it
+  found 11 against the tailored model's seven. Tailoring therefore helps most
+  clearly for computing time. On the independent cases six simple structural
+  counts gave the smallest mean squared error across scores among the linear
+  alternatives. Accuracy across the sample and coverage of the worst cases
+  are distinct goals.}
+\end{frame}
+
+\begin{frame}[t]{Peak residual demand can miss costly schedules}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.52\textwidth}
+      \tagline{Screening by peak residual demand}\par\vspace{1mm}
+      Select six of 30 days by their highest hourly peak.
+      Compare with the priority lists at 120 seconds.
+      \par\vspace{2mm}
+      {\renewcommand{\arraystretch}{1.22}\setlength{\tabcolsep}{4pt}
+        \begin{tabular}{@{}lr@{}}\toprule
+        Observed review priority & Days found\\\midrule
+        Direct emissions & \textbf{2 of 6}\\
+        Cost & \textbf{0 of 6}\\\bottomrule
+        \end{tabular}}
+    \end{column}
+    \begin{column}{.43\textwidth}
+      \tagline{The day from the opening chart}\par\vspace{1mm}
+      Day 19 ranked only 19th by peak residual demand.
+      \par\vspace{2mm}
+      {\renewcommand{\arraystretch}{1.22}\setlength{\tabcolsep}{4pt}
+        \begin{tabular}{@{}lr@{}}\toprule
+        Solver deadline & Unserved energy\\\midrule
+        30 seconds & \textbf{229 MWh}\\
+        120 seconds & \textbf{0 MWh}\\\bottomrule
+        \end{tabular}}
+    \end{column}
+  \end{columns}
+  \conclude{The same resources could serve all demand on day 19. A short run alone
+  would have overstated the need for additional capacity.}
+  \par\vspace{1.4mm}
+  \captionline{Th\'eotime Coudray and St\'ephane Goutte. Preparing for submission to Energy Policy.}
+  \note{1:45. Return to the two peaks, ten hours apart. The highest residual
+  peak rule now has only two matches for emissions and none for cost. Day 19
+  accounts for 229 of the 249 MWh left unserved across the 30 short runs.
+  Separate 120-second runs met demand fully on all 30 days. This is one grid
+  and one timed run per day and deadline, so it illustrates a mechanism and
+  gives no estimate of outage frequency. For discussion: distributing the
+  equivalent of 30 seconds per case by three simple indicators produced 362
+  joint-acceptable schedules on 400 independent systems, against 351 at equal
+  time. The full 22-indicator rule produced 350. The manuscript is being
+  prepared for Energy Policy.}
+\end{frame}
+
+\section{Paper 2 \enspace/\enspace Comparing solvers}
+\begin{frame}[t]{Which solver meets the service target on time?}
+  \lead{Four methods face the same grid, operating costs, physical checks and deadline.}
+  \par\vspace{2.4mm}
+  {\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{0pt}
+  \begin{tabular}{@{}L{4.05cm}L{9.85cm}@{}}
+    \toprule
+    \tthead{Method} & \tthead{How it constructs a schedule}\\
+    \midrule
+    Direct MILP (HiGHS) & Optimise the full day in one model.\\
+    Rolling horizon & Plan successive short windows, then repair the schedule.\\
+    GNN, one proposal & A graph neural network encodes zones and assets over time.
+      Predict one operating strategy and repair it.\\
+    GNN, 16 proposals & An energy-based model guides the search around that strategy.
+      Repair 16 candidates and keep the cheapest valid schedule.\\
+    \bottomrule
+  \end{tabular}}
+  \conclude{Time the full decision, including prediction, repair and validation.
+  A late or invalid output counts as a failure.}
+  \note{2:00. Joint work with St\'ephane Goutte. Think of a proposal as a guess
+  about which plants to switch on and which storage units to charge. The
+  optimisation stage attempts to turn those decisions into a physically valid
+  dispatch. The GNN learns a representation of the network over time. The
+  one-proposal method is called JEPA in the paper. The energy-based model is a
+  learned scoring function for candidate operating strategies. Its numerical
+  output is different from electricity in MWh. The experiment fixes the CPU
+  thread envelope. Learned inference also uses a GPU. Pretraining and static
+  preload are excluded from the online clock, which includes complete process
+  exit. Different deadlines are independent runs.}
+\end{frame}
+
+\begin{frame}[t]{Adding a cost limit changes which solver leads}
+  \captionline{Schedules delivered within 120 seconds, out of the same 600 synthetic cases}
+  \par\vspace{1mm}
+  % paper2/results/historical_table.tex. Independent four-method completion:
+  % research/paper2_revision/runs/methods_v1/completion/final_four_44136fa355.json
+  {\renewcommand{\arraystretch}{1.20}\setlength{\tabcolsep}{6pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    \tthead{Method} & \tthead{Valid} & \tthead{Full service} & \tthead{Cost limit} & \tthead{Both}\\
+    \midrule
+    Direct MILP (HiGHS) & 600 & 482 & 505 & \textcolor{teal}{\bfseries 475}\\
+    Rolling horizon & 577 & \textcolor{teal}{\bfseries 577} & 76 & 76\\
+    GNN, one proposal & 467 & 253 & 259 & 222\\
+    GNN, 16 proposals & 311 & 265 & 269 & 248\\
+    \bottomrule
+  \end{tabular*}}
+  \par\vspace{1.8mm}
+  \captionline{Full service allows at most 0.001 MWh unserved. The cost limit
+  allows a 5\% overrun against a common feasible reference.}
+  \conclude{The same pattern holds on 120 new cases. Rolling horizon leads for
+  service alone (116/120). HiGHS leads when both limits apply (111/120).}
+  \note{1:55. Each count has the same denominator, including failures. Start
+  with the rolling-horizon row: all 577 valid outputs preserved service, but
+  only 76 also met the economic target. HiGHS delivered all 600 outputs and
+  475 passed both tests. For a reference near zero, the protocol allows one
+  euro of excess cost. The reference is the best retained feasible benchmark
+  used in this comparison; it is not always a proven optimum. In 120 new
+  independent cases (20 per family), the service counts are 111, 116, 62, 65
+  in table order. Joint counts are 111, 19, 50, 58. The change of leader when
+  adding cost persists on that cohort.}
+\end{frame}
+
+\begin{frame}[t]{Where does a graph-based proposal help?}
+  \lead{At a ten-second deadline, the methods succeed on partly different days.}
+  \par\vspace{3mm}
+  \begin{columns}[T,onlytextwidth]
+  \begin{column}{.56\textwidth}
+    \tagline{100 cases rich in renewables and storage}
+    \par\vspace{2mm}
+    \captionline{Cases meeting both the service and cost limits}
+    \par\vspace{1mm}
+    {\renewcommand{\arraystretch}{1.32}\setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}L{5.75cm}r@{}}
+      \toprule
+      Direct MILP (HiGHS) & 46\\
+      GNN, one proposal & 38\\
+      \midrule
+      At least one of the four methods & \textbf{59}\\
+      \bottomrule
+    \end{tabular}}
+  \end{column}
+  \begin{column}{.39\textwidth}
+    \bigvalue{6 days}\par\vspace{1.4mm}
+    Only the single GNN proposal delivered a schedule meeting both limits
+    on these days.
+  \end{column}
+  \end{columns}
+  \conclude{The GNN adds coverage on particular cases. Exploiting that gain
+  requires identifying those cases before the deadline.}
+  \note{1:35. The 59 is a union across all four methods on this particular
+  100-case family, counting a case once if any method succeeded. Six were
+  unique to the single learned proposal. This result was observed in the
+  original exploratory cohort. It shows a reason to study selection without
+  claiming that learned scheduling is generally faster or more successful.
+  The 16-candidate and one-candidate methods differ in search breadth as
+  well as guidance, so this comparison alone cannot isolate the contribution
+  of the energy model.}
+\end{frame}
+
+\section{Paper 3 \enspace/\enspace Selecting a solver}
+\begin{frame}[t]{Can we choose a solver before running it?}
+  \begin{columns}[T,onlytextwidth]
+  \begin{column}{.52\textwidth}
+    \tagline{Proposed selection rule}\par\vspace{1mm}
+    Given the grid, forecasts, deadline and service and cost limits, predict
+    each solver's chance of meeting the request.
+    \par\vspace{2.3mm}
+    Choose \textbf{one} qualifying method according to the user's cost or time priority.
+  \end{column}
+  \begin{column}{.43\textwidth}
+    \tagline{How much room is there to improve?}
+    \par\vspace{1.1mm}
+    \captionline{Successful cases out of 600. Hindsight assumes the best
+    method is known for each case.}
+    \par\vspace{1.1mm}
+    {\small\renewcommand{\arraystretch}{1.18}\setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      Request & Best fixed & Hindsight\\
+      \midrule
+      Service, 30 s & 575 & 597\\
+      Both, 120 s & 475 & 477\\
+      \bottomrule
+    \end{tabular}}
+  \end{column}
+  \end{columns}
+  \conclude{Expected gain is greatest where methods cover different cases.
+  Test the selector on unseen systems against the best fixed solver, including
+  the time spent choosing.}
+  \note{2:30. This is my solo paper. The inputs are known before the run. The
+  method estimates a joint success probability for each candidate, then uses
+  the requested reliability and cost or speed priority. Train and calibrate
+  using earlier comparisons. Lock the selection rule and its fallback before a
+  timed test. The cost reference is available when labelling past outcomes,
+  not as an input to the live decision. Compare against the strongest fixed
+  method and simple family-based rules. The table gives retrospective ceilings.
+  The observed headroom is 22 additional cases for urgent continuity and two
+  for a two-minute joint target. With a looser one-MWh service tolerance the
+  latter two-case margin disappears. Whether a selector can capture useful
+  gains after paying its own overhead is the empirical question.}
+\end{frame}
+
+\begin{frame}[plain,noframenumbering,label=efcthanks]
+  \vfill
+  {\color{teal}\large Energy Finance Christmas 2026\par}
+  \par\vspace{5.5mm}
+  {\color{ink}\fontsize{32}{36}\selectfont\bfseries Thank you\par}
+  \par\vspace{4mm}
+  {\color{ink}\fontsize{15}{19}\selectfont
+    Which service requirement and deadline would you\\
+    use to judge a day-ahead schedule?\par}
+  \vfill
+  {\color{grid}\rule{\linewidth}{0.65pt}\par}\par\vspace{2mm}
+  {\bfseries\insertauthor}\hfill{\small\insertinstitute}
+  \par\vspace{2mm}\hyperlink{efcbackup}{\beamergotobutton{Backup slides}}\par
+  \note{Discussion (10 minutes). Invite examples of actual operating deadlines,
+  economic tolerances and continuity requirements.}
+\end{frame}
+
+
+% EFC26 backup slides. Source: Critical for Whom?, indicator tables and mandate analysis.
+\appendix
+\newcounter{efcbackup}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox to \paperwidth{\hskip9mm%
+    \color{muted}\fontsize{8.2}{9}\selectfont Backup slides
+    \hfill B\arabic{efcbackup}\hskip9mm}%
+  \vskip2.6mm}
+\newcommand{\efcbackuptitle}[1]{\stepcounter{efcbackup}\frametitle{#1}}
+\begin{frame}[noframenumbering,label=efcbackup]
+\efcbackuptitle{Backup slides}
+\begin{enumerate}
+\item \hyperlink{efca}{\beamergotobutton{A1--A12}} Physical indicators
+\item \hyperlink{efcb}{\beamergotobutton{B1--B10}} Structural indicators
+\item \hyperlink{efcindex}{\beamergotobutton{Index}} From raw indicators to the reference score
+\item \hyperlink{efcmandate}{\beamergotobutton{Mandates}} Same schedules, different shortlists
+\item \hyperlink{efcscreen}{\beamergotobutton{Screening}} What can we predict before solving?
+\end{enumerate}
+\medskip\hyperlink{efcthanks}{\beamerreturnbutton{Back to discussion}}
+\end{frame}
+
+\begin{frame}[noframenumbering,label=efca]
+\efcbackuptitle{The 22 indicators: physical block (A1--A12)}
+\small
+\renewcommand{\arraystretch}{1.13}
+\begin{tabular}{@{}l p{0.65\linewidth} r@{}}
+\hline
+ID & Generator descriptor & Scaling bounds\\\hline
+A1 & Wind and solar share of nominal generation capacity & $[0,1.5]$\\
+A2 & Combined variability proxy from weather and demand classes & $[0,0.5]$\\
+A3 & Demand-scale proxy: $1.8$ times the load multiplier (rounded) & $[1,10]$\\
+A4 & Short-term variability coefficient of the weather class & $[0,0.3]$\\
+A5 & Load multiplier & $[0.5,2]$\\
+A6 & Estimated peak load relative to firm capacity & $[0.3,1.5]$\\
+A7 & Storage power shortfall relative to estimated residual peak & $[-1,1]$\\
+A8 & Storage energy shortfall relative to estimated residual energy & $[-1,1]$\\
+A9 & Thermal ramp shortfall relative to estimated residual peak & $[-1,1]$\\
+A10 & Demand-response shortfall relative to estimated demand energy & $[0.5,1]$\\
+A11 & Trade exposure: policy coefficient $q$ times $\min(m/4,1)$ for $m$ neighbours & $[0,0.5]$\\
+A12 & Intertie scarcity proxy: $1$ minus sampled intertie parameter & $[-1,1]$\\\hline
+\end{tabular}
+
+\medskip
+{\footnotesize Bounds are fixed for scaling; they are not observed minima and maxima.}
+\hfill\hyperlink{efcbackup}{\beamerreturnbutton{Backup}}
+\end{frame}
+
+\begin{frame}[noframenumbering,label=efcb]
+\efcbackuptitle{The 22 indicators: structural block (B1--B10)}
+\small
+\renewcommand{\arraystretch}{1.19}
+\begin{tabular}{@{}l p{0.63\linewidth} r@{}}
+\hline
+ID & Generator descriptor & Scaling bounds\\\hline
+B1 & Number of zones & $[4,400]$\\
+B2 & Number of time steps & $[12,168]$\\
+B3 & Estimated discrete decisions: $K(2n_{\rm th}+2n_{\rm nu}+3N+1)$ & $[500,50{,}000]$\\
+B4 & Thermal units per zone & $[0,3]$\\
+B5 & Assumed minimum-to-maximum thermal output ratio & $[0.1,0.6]$\\
+B6 & Nominal start-up costs / estimated window fuel cost (cap 0.5) & $[0,0.5]$\\
+B7 & Nominal thermal capacity / estimated ramp allowance & $[0.5,10]$\\
+B8 & Battery duration / allowed fractional final-charge deviation & $[0.1,100]$\\
+B9 & Estimated potential links per zone: $\rho R(R-1)/(2N)$ & $[0.1,2]$\\
+B10 & Coefficient of variation of zone counts across regions & $[0,1]$\\\hline
+\end{tabular}
+
+\medskip
+{\footnotesize $K$: time steps; $N$: zones; $R$: regions; $n_{\rm th},n_{\rm nu}$: thermal and nuclear units; $\rho$: intertie parameter. B2 and B5 are constant in this sample.}
+\hfill\hyperlink{efcbackup}{\beamerreturnbutton{Backup}}
+\end{frame}
+
+\begin{frame}[noframenumbering,label=efcindex]
+\efcbackuptitle{From 22 descriptors to one reference index}
+\[
+z_{sj}=\min\!\left(1,\max\!\left(0,\frac{x_{sj}-\ell_j}{u_j-\ell_j}\right)\right)
+\qquad
+I_s=\frac12\left(\frac{1}{12}\sum_{j\in A} z_{sj}\right)
+   +\frac12\left(\frac{1}{10}\sum_{j\in B} z_{sj}\right).
+\]
+\begin{itemize}
+\item \textbf{Before solving:} scale each generator descriptor using fixed bounds
+      $(\ell_j,u_j)$, then average the two blocks with equal weight.
+\item \textbf{Example:} A8 compares storage energy with an estimated residual energy requirement. It uses no battery dispatch or state-of-charge trajectory.
+\item \textbf{Not the review score:} after solving, the review score ranks actual plan outcomes under a chosen mandate. Fitted predictors of that score are evaluated separately on unseen scenarios.
+\end{itemize}
+\hfill\hyperlink{efcbackup}{\beamerreturnbutton{Backup}}
+\end{frame}
+
+\begin{frame}[noframenumbering,label=efcmandate]
+\efcbackuptitle{Do the same cases remain priorities under stronger mandates?}
+\small
+\textbf{Same 600 validated plans at 120 s.} Each of five rankings selects 60 scenarios. Only the review weights or selection rule change.
+\medskip
+
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{}p{0.59\linewidth}rr@{}}
+\hline
+Selection rule & Common to all 5 & On any list\\\hline
+Main criterion weight: 40\% & 53 & 65\\
+Main criterion weight: 60\% (baseline) & 48 & 71\\
+Main criterion weight: 80\% & 40 & 77\\
+Binding service threshold + 60-case review quota & 45 & 74\\\hline
+\end{tabular}
+\medskip
+
+\begin{itemize}
+\item \textbf{Same plan, different rank:} zero unserved energy and
+$0.200\,\mathrm{tCO_2}$ per MWh served; emissions rank $131\to33$ when its weight rises from 60\% to 80\%.
+\item \textbf{A threshold is not a quota:} 118 plans exceed $0.001$ MWh unserved. All are flagged; 60 enter detailed service review. Other lists keep their baseline weights.
+\end{itemize}
+\hfill\hyperlink{efcbackup}{\beamerreturnbutton{Backup}}
+\end{frame}
+
+\begin{frame}[noframenumbering,label=efcscreen]
+\efcbackuptitle{Does a cost mandate tell us how to screen before solving?}
+\small
+\textbf{400 independent scenarios.} Each rule selects 10 of 100 cases in each of four batches. The target is to recover the 40 cases identified for cost review after solving.
+\medskip
+
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{}p{0.64\linewidth}rr@{}}
+\hline
+Screening rule & Found & Missed\\\hline
+Cost-specific forecast & 7 & 33\\
+Balanced forecast & 11 & 29\\
+Forecast using six model-size counts & 12 & 28\\\hline
+\end{tabular}
+\medskip
+
+\begin{itemize}
+\item Paired 95\% intervals for independent recall differences include zero: these counts do not establish that one rule is better.
+\item All three miss the same case with EUR~4.26 million excess modelled cost relative to a known feasible plan, not a certified optimum.
+\end{itemize}
+\hfill\hyperlink{efcbackup}{\beamerreturnbutton{Backup}}
+\end{frame}
+
+\end{document}

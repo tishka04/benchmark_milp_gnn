@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('Check','Prepare','AnalyzeExisting','Estimate','ReferencesDevelopment','Development',
         'TrainingLabels','TrainMultiHorizon','ValidateMultiHorizon','Lock','ReferencesFinal','Final',
-        'Gurobi','Analyze','Manuscript','Resume')]
+        'Gurobi','Analyze','Manuscript','Resume','RegisterWindowsUpdate')]
     [string]$Stage,
     [string]$Run,
     [string]$Python,
@@ -24,6 +24,11 @@ foreach ($Name in $Names) {
 }
 Push-Location -LiteralPath $Project
 try {
+    if ($Stage -eq 'RegisterWindowsUpdate') {
+        & $Python -B -m research.paper2_revision.recovery --run $Run --register-windows-update
+        if ($LASTEXITCODE -ne 0) { throw "Transition Windows refusee (code $LASTEXITCODE)." }
+        return
+    }
     if ($Stage -eq 'Estimate') {
         $EstimateArgs = @('-B', '-m', 'research.paper2_revision.monitoring', '--run', $Run,
             '--hours-per-day', $HoursPerDay.ToString([Globalization.CultureInfo]::InvariantCulture))
@@ -57,7 +62,11 @@ try {
         }
         return
     }
-    & $Python -B -m research.paper2_revision --run $Run --stage $Stage
+    if ($Stage -eq 'Check') {
+        & $Python -B -m research.paper2_revision --run $Run --stage $Stage
+    } else {
+        & $Python -B -m research.paper2_revision.recovery --run $Run --stage $Stage
+    }
     if ($LASTEXITCODE -ne 0) { throw "Etape $Stage interrompue (code $LASTEXITCODE)." }
 } finally {
     Pop-Location

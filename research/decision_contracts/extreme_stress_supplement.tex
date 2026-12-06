@@ -1,0 +1,88 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=26mm]{geometry}
+\usepackage{booktabs}
+\title{What Breaks Under Compound Stress?\\
+A Fixed-Commitment Diagnostic for Solver-Free Scheduling}
+\author{Experimental supplement to the V5 working draft}
+\date{3 December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+On a synthetic two-zone, eight-period system under compound stress, a
+neural scheduler still trades off emergency energy and reserve shortfall
+against a compiled heuristic given the same 2\,ms deadline. The trade-off is
+not forced by the predicted thermal commitment on the sample tested. On a
+separate set of 32 compound-shock days, an offline reference using those
+same commitment schedules meets the heuristic's service caps at lower cost
+on 31 days. Neural training and inference remain solver-free.
+\end{abstract}
+
+\section{Protocol}
+A compound day combines two peaks in different zones with a persistent
+renewable reduction. The held-out grid has a distinct configuration.
+Two independently seeded cohorts contain 128 compound test days each.
+Training used disjoint days and distinct stress generators. The benchmark
+compares realized operating cost, reserve shortfall and emergency
+energy. Emergency production is modeled as a separate backstop; it is not
+unserved demand. Arithmetic decoding enforces balance, ramping, shared
+transfer capacity, storage closure and full recovery of deferred demand.
+Cases relying on the modeled backstop are not evidence of full local service.
+
+The earlier interventions changed tail weighting, emergency priority, or the
+input representation of future margin. The latter was tested against the
+same architecture with the channels masked. The final intervention freezes
+the commitment head and shared encoder and fine-tunes only the continuous
+head. Its guarded variant penalizes positive zonal-hourly emergency
+deviations from the frozen starting policy during training. This is a soft
+penalty, not a feasibility guarantee or inference repair.
+
+\section{Results}
+\begin{table}[htbp]
+\centering
+\caption{Paired mean changes relative to the compiled heuristic at 2\,ms
+on compound days. Negative is better in every column.}
+\small
+\begin{tabular}{llrrr}
+\toprule
+Cohort & Policy & Cost (kEUR) & Reserve (MWh) & Emergency (MWh) \\
+\midrule
+A & V5 & 5.79 & $-13.57$ & 31.81 \\
+  & Fixed commitment & 1.36 & $-16.58$ & 16.85 \\
+  & Fixed commitment + guard & 0.46 & 14.27 & $-13.67$ \\
+B & V5 & 5.65 & $-1.77$ & 22.40 \\
+  & Fixed commitment & 3.16 & $-28.17$ & 34.64 \\
+  & Fixed commitment + guard & 0.57 & 10.93 & $-9.28$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+For the guarded policy, the 95\% paired bootstrap intervals for reserve
+deterioration were [12.78,15.78] and [9.56,12.46]\,MWh; intervals for
+emergency reductions were [$-15.42$,$-11.91$] and
+[$-11.08$,$-7.58$]\,MWh. The guard does not ensure pointwise
+non-regression: at least one zonal hour exceeded the anchor's emergency use
+on each compound test day in both cohorts. These frequencies describe the
+synthetic benchmark, not real-world probabilities.
+
+\section{Offline diagnosis}
+On 32 earlier severe days, mean reserve shortfall was 97.02\,MWh
+as decoded, 95.21\,MWh after reallocating only reserve, and 60.21\,MWh
+after jointly redispatching power, flexibility and flows with thermal
+commitment fixed. The same zonal-hourly emergency cap was retained.
+Freeing thermal commitment did not improve the minimum in this sample.
+
+On 32 additional compound days, we instead minimized operating cost
+subject to the heuristic's zonal-hourly emergency use and its daily
+reserve shortfall as upper bounds. The heuristic plan came from the
+median attained prefix of five timed calls at 2\,ms. With the
+neural anchor's commitment fixed, the offline mixed-integer reference
+returned a service-matched plan on all 32 days and a lower-cost plan
+on 31, saving 1.92\,kEUR per day on average. Freeing thermal
+commitment did not materially improve these costs. Battery mode remained
+discrete in both references. Neither reference provides training labels.
+
+\paragraph{Interpretation.}
+The experiments locate a learning gap in coordinating continuous
+decisions. They do not establish that the trained network is operationally
+better on compound extremes, or that fixed commitment suffices outside
+these synthetic instances.
+\end{document}

@@ -1,0 +1,82 @@
+"""Quality-only 600-case replay of newest stacked transactions through audited hybrid."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from statistics import median
+from time import perf_counter
+
+import numpy as np
+import torch
+
+from . import benchmark_native_best_archive as a
+from .benchmark_native_stacked_shutdown_archive import hybrid
+from . import benchmark_native_shutdown_cover as cover
+from .benchmark_native_shutdown_bridge_reach import run as bridge
+from .benchmark_native_best_cycle_archive import cancel_clean,reverse_clean
+from .benchmark_native_cache_reinvest import tail
+from .benchmark_native_topology_cache import PathCache,install
+from .benchmark_native_signal_portfolio import guard
+from .benchmark_native_decoder import Q,PQ
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ("archive","selection","checkpoint","out"):
+        p.add_argument("--"+k,type=Path,required=True)
+    opt=p.parse_args()
+    opt.out.mkdir(exist_ok=True,parents=True)
+    ids=json.loads((opt.archive/"protocol.json").read_bytes())["ids"]
+    assert len(set(ids))==len(ids)==600
+    conf=dict(ids=ids,code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              description="quality-only census, compared against saved refreshed8 control reproduced on 72 balanced cases")
+    spec=opt.out/"protocol.json"
+    if spec.exists():
+        assert json.loads(spec.read_bytes())==conf
+    else:
+        spec.write_text(json.dumps(conf))
+    torch.set_num_threads(1)
+    net,recipes=a.d.get_models()
+    ck=torch.load(opt.checkpoint,weights_only=True)
+    rank=a.d.rank_model()
+    rank.load_state_dict(ck["weights"])
+    rank.eval()
+    rows=[]
+    for i,uid in enumerate(ids):
+        dst=opt.out/(uid+".json")
+        if dst.exists():
+            row=json.loads(dst.read_bytes())
+        else:
+            r=json.loads((opt.archive/(uid+".json")).read_bytes())
+            assert hashlib.sha256(Path(r["file"]).read_bytes()).hexdigest()==r["scenario_sha256"]
+            saved=json.loads((opt.selection/(uid+".json")).read_bytes())["refreshed8"]
+            row={k:r[k] for k in ("uuid","family","reference_cost","reference_certified")}
+            row["old"]=dict(saved)
+            row["refreshed8"]=hybrid(net,recipes,rank,ck,r,"stacked")
+            ref=row["reference_cost"]
+            for arm in ("old","refreshed8"):
+                row[arm]["seconds"]=None
+                row[arm]["gap_pct"]=100.*(row[arm]["eur"]-ref)/abs(ref) if ref is not None and abs(ref)>1. else None
+            tmp=dst.with_suffix(".tmp")
+            tmp.write_text(json.dumps(row))
+            tmp.replace(dst)
+        rows.append(row)
+        if (i+1)%12==0:
+            print(i+1,row["family"],round(row["refreshed8"]["eur"]-row["old"]["eur"]),flush=True)
+    report={}
+    for f in ["all"]+list(dict.fromkeys(r["family"] for r in rows)):
+        rr=[r for r in rows if f=="all" or r["family"]==f]
+        s=report[f]=dict(n=len(rr),proven=sum(r["reference_certified"] for r in rr),gaps={})
+        for arm in ("old","refreshed8"):
+            z=[r[arm]["gap_pct"] for r in rr if r[arm]["gap_pct"] is not None]
+            s["gaps"][arm]=median(z) if z else None
+        for k in ("eur","ens","direct_co2_t"):
+            z=np.array([r["refreshed8"][k]-r["old"][k] for r in rr])
+            s[k]=dict(med=float(np.median(z)),p90=float(np.quantile(z,.90)),total=float(z.sum()),
+                      lower=int((z< -1.e-6).sum()),higher=int((z>1.e-6).sum()))
+    (opt.out/"summary.json").write_text(json.dumps(report,indent=2))
+    print(report,flush=True)
+
+
+if __name__=="__main__":
+    main()

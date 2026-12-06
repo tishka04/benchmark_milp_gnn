@@ -1,0 +1,83 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=26mm]{geometry}
+\usepackage{booktabs}
+\title{Preserving Reserve While Reducing Emergency Energy\\
+\large A follow-up to the V6 solver-free scheduling experiments}
+\author{Experimental note}
+\date{3 December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+A neural schedule within 5\% of the MILP in median cost may still
+rely on additional emergency production. We test a training loss that
+penalizes the physically unavoidable reserve deficit implied by the
+energy schedule, rather than only the reserve the model assigns.
+On severe but non-compound stress, a frozen evaluation on two unseen
+grids shows joint improvement in cost, reserve and emergency energy
+relative to the V6 replay policy. Compound days retain the cost and
+reserve gains but do not replicate the emergency reduction.
+\end{abstract}
+
+\section*{Diagnosis and intervention}
+The synthetic two-zone, eight-hour benchmark, physical checks, and
+solver-free inference are unchanged. On 96 independent offline audit
+days, holding the V6 thermal commitment fixed leaves 2.53--11.14\,MWh
+per day of avoidable emergency use across the four cells. This is
+computed with a reserve shortfall cap equal to the lower of the
+V6 and cost-optimal reference values, and an operating cost cap of
+105\% of the certified MILP lower bound. Freeing the commitment
+does not materially improve these minima. On 64 additional audit days
+we invert the existing decoder on these diagnostic plans and reconstruct
+the thermal trajectory to within \(2\times10^{-11}\) MW.
+The reference plans and inverted controls never enter training.
+
+Changing the reserve output alone cannot eliminate a shortage caused
+by the energy schedule. We therefore penalize a positive difference
+between the analytic reserve floor of the new energy plan and that of
+the frozen V6 plan. This floor uses only scheduled production, ramp-limited
+headroom and unused transfer capacity. It is the minimum reserve
+shortfall attainable by reallocating reserves while leaving the energy
+plan fixed. The two training arms use identical broad physical parameter
+draws, profiles, updates and architecture; the control has no floor
+penalty. The thermal commitment branch is held fixed.
+
+\section*{Frozen confirmation}
+Before evaluation we freeze the floor-penalized policy. Two cohorts
+each contain 128 days per regime from a new weather generator. Extreme
+cases use two new physical grid configurations. Cost regret is measured
+against the certified MILP for the same day. Table~\ref{tab:result}
+reports mean service and cost differences from V6 on the same days.
+Intervals are day-paired bootstraps.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Differences from frozen V6 replay. Negative changes are better.
+Cost regret uses the MILP, not V6, as the denominator.}
+\label{tab:result}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Regime & Cohort & Median regret & Cost (kEUR) & Reserve (MWh) & Emergency (MWh)\\
+\midrule
+Ordinary & A & 4.83\% & 0.20 & $-0.03$ & 0.77 \\
+Ordinary & B & 4.65\% & $-0.02$ & $-0.05$ & $-0.15$ \\
+Severe & A & 3.23\% & $-1.06$ & $-2.29$ & $-4.42$ \\
+Severe & B & 2.07\% & $-0.43$ & $-0.95$ & $-2.00$ \\
+Compound & A & 0.84\% & $-0.24$ & $-1.18$ & 0.03 \\
+Compound & B & 0.90\% & $-0.09$ & $-0.95$ & 0.45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two-sided 95\% intervals for severe emergency are
+\([-4.87,-3.97]\) and \([-2.55,-1.45]\) MWh. The severe cost and reserve
+intervals also exclude zero in both cohorts. In compound stress,
+the emergency interval crosses zero in cohort A
+(\([-0.36,0.41]\) MWh) and rises in cohort B (\([0.08,0.80]\) MWh).
+Relative to the same broad training without the floor penalty, the floor
+arm reduces reserve shortfall but not emergency use. This intervention
+moves the service trade-off; it does not eliminate it. The ordinary
+cost-regret intervals still cross 5\% at their upper ends.
+Neither policy establishes service parity with the MILP. These observations
+are restricted to the synthetic small system and do not justify scaling
+claims.
+\end{document}

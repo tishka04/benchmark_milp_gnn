@@ -131,8 +131,6 @@ def plot_profile_overlap(frame):
         membership.loc[ranked.index[:quota], profile] = True
     selected = membership.astype(int)
     replacements = (quota - selected.T @ selected).to_numpy()
-    common = membership.all(axis=1).sum()
-    union = membership.any(axis=1).sum()
 
     fig, ax = plt.subplots(figsize=(6.25, 2.95))
     fig.subplots_adjust(left=.149, right=.985, bottom=.025, top=.745)
@@ -144,7 +142,7 @@ def plot_profile_overlap(frame):
     ax.xaxis.tick_top()
     ax.tick_params(length=0, pad=6, labelsize=10)
     ax.spines[:].set_visible(False)
-    ax.set_title(f"Cases replaced in a list of {quota}", loc="left", pad=27,
+    ax.set_title(f"Cases replaced in a list of {quota}", loc="center", pad=27,
                  fontsize=12, fontweight="semibold")
     max_change = max(1, replacements.max())
     for row, col in zip(*np.tril_indices(n)):
@@ -155,9 +153,6 @@ def plot_profile_overlap(frame):
                                edgecolor="white", linewidth=1.8))
         ax.text(col, row, str(value), ha="center", va="center", fontsize=12,
                 fontweight="semibold", color="white" if value / max_change >= .75 else INK)
-    ax.text(2.38, .22, f"{common} cases appear on every list.\n"
-            f"{union} appear on at least one.", ha="left", va="center",
-            fontsize=10.5, color=INK, linespacing=1.4)
     save(fig, "vt_profile_overlap.pdf",
          "How many of the 60 cases change when each of five review priorities is used")
 

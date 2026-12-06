@@ -1,0 +1,87 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,booktabs}
+\usepackage[hidelinks]{hyperref}
+\title{What Breaks Solver-Free Unit Commitment under Stress?\\
+\large Evidence from a Two-Zone Scheduling Benchmark}
+\author{Working draft}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A neural scheduler can predict both hard commitment and continuous dispatch in a single pass, but an arithmetically feasible schedule can still rely heavily on emergency energy or leave reserve uncovered. We test a physically parameterized neural policy and a compiled, service-aware heuristic at a common two-millisecond CPU deadline. On ordinary days, the neural policy cuts cost and improves both service measures in two independent replications. Shifted conditions expose a different picture: coordinating dispatch with nodal load lowers emergency energy, but can leave too little reserve; changing the reserve head alone does not address this. A matched training-coverage intervention separates sensitivity to the training distribution from the effect of decoder architecture. Coverage training cuts the reserve gap on moderately stressed test grids, but neither moderate nor severe stress shows a replicated joint advantage on cost and both service outcomes.
+\end{abstract}
+
+\section{Question and scope}
+Can one forward pass produce a better schedule than a strong rule can produce in the same time? We compare cost, emergency energy, reserve shortfall, and deadline completion separately. We do not set out to match the optimum of a mixed-integer solver. The benchmark is a synthetic two-zone, eight-hour system with two thermal units per zone, renewable generation, battery and demand response in each zone, and one capacity-limited link. Minimum up time, ramping, nodal energy balance, line use by energy and reserve, and terminal storage and demand recovery enter the feasibility checker. The checker allows explicitly reported emergency supply and reserve shortfall. No result here establishes real-grid or AC feasibility.
+
+\section{Policies and attribution}
+\paragraph{Constructive neural scheduler.}
+A two-layer feed-forward model takes the forecast trajectory and physical parameters, and predicts binary commitment commands plus continuous controls. Commitment is latched to respect minimum up time. The battery and deferred-demand trajectories obey their terminal targets by construction. For each zone and hour, let \(d^{\mathrm{net}}\) be load after the policy's own demand response, storage, scheduled exchanges, and available renewable use. If the two units have reachable dispatch intervals \([l_i,u_i]\), the learned total \(q\) is a bounded correction about \(\operatorname{clip}(d^{\mathrm{net}},l_1+l_2,u_1+u_2)\). A learned share \(s\in[0,1]\) then gives
+\[
+  p_1 = \max(l_1,q-u_2)
+        +s\{\min(u_1,q-l_2)-\max(l_1,q-u_2)\},\qquad p_2=q-p_1.
+\]
+Thus local energy decisions and thermal headroom are coupled without searching over schedules. A separate reserve head predicts signed transfer, zonal reserve totals around local requirements, and shares bounded by deliverable per-unit headroom. There is no call to another planner or optimizer in the forward pass.
+
+\paragraph{Training and fixed-energy diagnostic.}
+A deterministic arithmetic teacher is used only to initialize earlier models; subsequent updates use the decoded cost and service outcomes. Gradients apply to continuous controls. For commitment, the training loss compares the outcome of an actual hard bit flip against the original hard plan and uses the resulting binary preference; no optimization solver or fractional commitment is used. A reserve-aware variant also penalizes a fixed-energy lower bound on reserve shortfall. Write \(R_z\) for the reserve requirement, \(H_z\) for total physically deliverable local reserve before transfers, \((x)_+=\max(x,0)\), and \(C_{\rm free}\) for the remaining line capacity. On the two-zone, one-link system this bound per interval is
+\[
+  \sum_z (R_z-H_z)_+
+  -\min\left\{ C_{\rm free},
+  \min((R_1-H_1)_+,(H_2-R_2)_+)
+  +\min((R_2-H_2)_+,(H_1-R_1)_+)\right\}.
+\]
+It splits actual reserve shortfall into an energy-plan component and a residual component attributable to reserve allocation, without changing commitments, production, or energy exchange in the diagnosis. It is not invoked during inference. Compiled predictions are checked against the tensor implementation and an independent physical validator.
+
+\paragraph{Comparator and protocol.}
+The compiled rule evaluates fixed families of arithmetic merit, flexibility, and commitment schedules. It exposes the best available plans after 1, 8, 24 and 73 candidates. We use its service-aware ranking (cost plus EUR 500 per MWh each of emergency energy and reserve deficit). The neural policy emits one plan. Both paths are compiled and warmed up, order is rotated across repeated CPU calls, and all methods see identical input days. Results at two milliseconds pair plans that actually finished by that deadline; a missing plan is not replaced with a heuristic. Confidence intervals are paired bootstraps across days, not across repeated runtime calls. They describe the sampled benchmarks, not field uncertainty.
+
+\section{Results}
+\paragraph{Controls before varying training coverage.}
+A model trained without physical inputs did not consistently lose to the explicit-input model under asset rerating. Changing only the thermal parameterization to use nodal residuals reduced cost and emergency energy in all ten cohort--regime cells in the matched decoder study. Under the two hardest test cells, this intervention cut emergency energy by 34--62 MWh versus independently parameterized neural dispatch, but added 11--15 MWh of reserve deficit. Against the rule, the nodal method remained more expensive in those cells. Even allocating reserve optimally \emph{after} fixing the energy plan would still leave roughly 7--13 MWh more reserve deficit than the rule on compound stress, separating a physical lack of margin from reserve misallocation. The reserve-aware policy subsequently achieved EUR 8.83--9.42k lower cost, 22.11--23.95 MWh less emergency energy, and 0.32--0.42 MWh less deficit in two 80-day ordinary-day cohorts. All corresponding paired intervals favored the policy. Its extra loss on physical headroom did not consistently lower the reserve floor in harder regimes.
+
+\paragraph{Matched training coverage.}
+The final study starts each independent cohort from its own prior reserve-aware weights. It preserves architecture, loss, optimizer, 14 epochs, and 13 training grids with 64 days each. In the coverage arm, six ordinary training-grid groups are replaced by randomized stressed grids. Within each replacement group, half of the training profiles follow a separate localized demand and PV disruption generator. The nominal control uses the same architecture and matched training budget but no replacement. An unmodified earlier checkpoint is also replayed. Candidate grid combinations and profiles used for evaluation are excluded from training; the new test weather generator is separate from all training generators. Moderate stress is within the component ranges of the enhanced training; severe stress has slower ramps and tighter interties than the enhancement. Evaluation uses 120 test days per grid/weather cell in each cohort; the same new-weather days are used across physical regimes in a cohort to isolate the physical changes.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Policy minus compiled service-aware heuristic at two milliseconds. Each cell gives the range of the two cohort means, not a confidence interval. Positive values are worse for the policy.}
+\label{tab:coverage}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Test condition & Policy & Cost (kEUR/day) & Reserve (MWh) & Emergency (MWh)\\
+\midrule
+Ordinary, known grid & Nominal training & $-9.53$ to $-9.18$ & $-0.53$ to $-0.35$ & $-21.31$ to $-20.46$ \\
+ & Expanded training & $-9.57$ to $-8.56$ & $-0.43$ to $-0.36$ & $-21.70$ to $-21.19$ \\
+\addlinespace
+Front, known grid & Nominal training & $-3.52$ to $-3.18$ & $-0.21$ to $+0.62$ & $-16.18$ to $-14.53$ \\
+ & Expanded training & $-3.25$ to $-2.72$ & $-0.04$ to $+0.39$ & $-15.95$ to $-15.43$ \\
+\addlinespace
+New weather, known grid & Nominal training & $-0.93$ to $-0.69$ & $+1.03$ to $+1.80$ & $-19.94$ to $-13.68$ \\
+ & Expanded training & $-1.06$ to $+0.98$ & $+0.90$ to $+1.66$ & $-18.65$ to $-12.20$ \\
+\addlinespace
+New weather, moderate stress & Nominal training & $-0.66$ to $+0.92$ & $+5.97$ to $+11.25$ & $-20.04$ to $-20.01$ \\
+ & Expanded training & $-1.40$ to $-0.51$ & $+0.26$ to $+3.29$ & $-23.29$ to $-14.81$ \\
+\addlinespace
+New weather, severe stress & Nominal training & $+5.03$ to $+5.98$ & $+12.85$ to $+16.03$ & $+2.36$ to $+7.80$ \\
+ & Expanded training & $+3.44$ to $+3.91$ & $+2.08$ to $+15.65$ & $-4.52$ to $+7.34$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+On ordinary days, the expanded-training policy reduced cost by EUR 8.56--9.57k, emergency energy by 21.19--21.70 MWh, and reserve shortfall by 0.36--0.43 MWh; all two-sided 95\% paired bootstrap intervals favored it in both cohorts. Deadline completion was 99.64--100\% for the expanded policy across cells and 99.88--100\% for the heuristic; per-cell neural p95 was 0.091--0.167 ms. The cohort-day paired statistics cover all 120 distinct test days in each cell.
+
+Under moderate stress and new weather, expanding training coverage reduced the reserve gap against the rule from 11.25 to 0.26 MWh in one cohort and from 5.97 to 3.29 MWh in the other. The augmented policy was EUR 0.51--1.40k cheaper and used 14.81--23.29 MWh less emergency energy than the rule. The reserve difference nevertheless had a 95\% interval of $[-0.85,1.33]$ MWh in the first cohort and $[1.77,4.91]$ MWh in the second. In the severe stress cell, the policy cost EUR 3.44--3.91k more and missed 2.08--15.65 MWh more reserve. Its emergency-energy difference changed sign across cohorts.
+
+At moderate stress the augmented policy's fixed-energy reserve floor was 8.52 and 10.61 MWh, better than the rule's realized reserve shortfall of 13.31 and 12.81 MWh, respectively. It left 5.05 and 5.50 MWh of avoidable deficit in its reserve commands. Under severe stress, by contrast, the corresponding floor alone was 84.45 and 97.42 MWh, already above the rule's 83.21 and 85.10 MWh. Reallocating reserve at the same energy plan can thus explain the moderate-stress loss, but cannot eliminate the whole reserve loss under severe stress.
+
+
+\section{Interpretation and limitations}
+A direct neural policy can win against a compiled comparator on the ordinary portion of this benchmark, without calling a solver at training or inference. The stronger claim that it wins under physical and meteorological shift is unsupported. In moderate stress, improving the training distribution materially helps and reserve allocation becomes the limiting decision. In severe stress, the energy schedule itself must protect more deliverable reserve. In both cases an aggregate economic score would conceal an operational trade-off. This is a scoped negative result about the tested policies and stress scenarios, not an impossibility result.
+These are results for one synthetic topology and a warm, single-process CPU benchmark. They do not establish large-system generalization, field reliability, or a general finding about neural unit commitment. The comparator has real room for improvement: on a separate 48-case offline sample its cost-only variant was 24--40\% above the bounded mixed-integer reference. That reference was never used to fit the neural policies. A deployment-facing comparison should vary topology and horizon, repeat across platforms, use independently generated operational inputs, and specify acceptable service margins before observing outcomes.
+
+\end{document}

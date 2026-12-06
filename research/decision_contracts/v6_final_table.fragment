@@ -1,0 +1,35 @@
+
+\section{Confirmation after further dispatch training}
+A final matched experiment fits the continuous branch for additional epochs.
+The selected replay arm uses only its previous policy's continuous outputs
+to regularize stress training. It has no reference solutions as targets.
+We freeze this checkpoint before a second out-of-family evaluation on
+two additional physical grids: coincident demand ramps and a renewable
+lull, distinct from the first extreme generator. Each of the two training
+cohorts again has 128 independent days per regime.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Final replay policy, new frozen test. Mean service differences
+are relative to the MILP; a positive value is worse.}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Regime & Cohort & Median gap & 95\% interval & Reserve & Emergency \\
+\midrule
+Ordinary & A & 4.14\% & [3.84, 4.66]\% & 0.21 & 0.85 \\
+Ordinary & B & 4.78\% & [4.49, 5.35]\% & 0.27 & 1.01 \\
+Severe & A & 2.23\% & [2.03, 2.47]\% & $-4.44$ & 17.54 \\
+Severe & B & 1.38\% & [1.15, 1.58]\% & 6.95 & 2.27 \\
+Compound & A & 0.65\% & [0.62, 0.67]\% & $-3.27$ & 6.26 \\
+Compound & B & 0.62\% & [0.61, 0.66]\% & $-3.29$ & 6.13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+All six observed median gaps are below 5\%, with tight MILP certificates.
+The interval for one ordinary cohort still crosses 5\%, so the data do not
+establish a population-wide upper bound at that level. In severe and compound
+stress the upper interval endpoints are all below 2.5\%. The policy still
+uses more emergency generation than the cost-optimal reference in both
+extreme families; lower cost regret is not operational equivalence.
+
+

@@ -1,0 +1,104 @@
+% Standalone research draft. Compile twice with pdfLaTeX.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\title{Can a Neural Power-System Scheduler Beat a Compiled Rule?\\
+Evidence from Fixed Deadlines and Distribution Shift}
+\author{Th\'eotime Coudray\\
+\small UMI SOURCE, Universit\'e Paris-Saclay, UVSQ, IRD}
+\date{Working draft}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Fast neural inference is useful for power-system scheduling only if it yields a better plan than the best deterministic alternative that can return within the same time. We test that claim on a two-zone, eight-hour mixed-integer scheduling problem. We compare a learned complete scheduler, a scheduler with analytically programmed weights, and a hybrid that learns corrections to the programmed plan. None calls an optimization solver during training or inference. On two sets of 96 synthetic days, the hybrid improves the programmed scheduler's costs by 12--13\% and reduces average emergency energy and reserve deficits. That within-method gain does not imply operational superiority. When both the direct neural scheduler and a staged deterministic competitor are compiled, the direct scheduler is cheaper on familiar scenarios at a 2 ms deadline but has larger reserve deficits. Under two prespecified types of synthetic distribution shift, the compiled rule is cheaper and reduces both service deficits relative to the direct scheduler. The hybrid loses less under shift, but does not restore cost or reserve superiority. The experiments show how the choice of baseline implementation and the evaluation distribution change the apparent value of learning.
+\end{abstract}
+\noindent\textbf{Keywords:} unit commitment; fast scheduling; decision-focused learning; weight-space programming; synthetic distribution shift.
+
+\section{Motivation}
+An optimizer-free scheduler may return a decision quickly without guaranteeing that the decision is a good one. This matters when comparing neural planners with classical rules: a network evaluated against an unoptimized implementation can look useful even if the same time budget permits a better deterministic plan. An equally important distinction is between satisfying physical accounting, which permits explicit shortfalls in our model, and providing enough energy and reserve.
+
+Our question is therefore operational and narrower than replacing a mixed-integer solver: \emph{does a complete learned policy improve cost and service at the same measured latency as a strong deterministic rule, and does that advantage survive a change in conditions?} The contributions are a controlled comparison of programmed, learned and hybrid policies, counterfactual checks on which decisions account for the hybrid's gains, and a timed test with both the direct policy and its deterministic comparator compiled. We do not claim a new general mixed-integer optimization method.
+
+Decision-focused learning connects learning objectives to the downstream cost of decisions \cite{donti2017}. Here the learned object is the schedule rather than a forecast passed to an optimization model. We also interpret weight-space programming \cite{takehi2026} as explicitly constructing weights that implement known operations. The programmed policy therefore provides an exact reference function, not an expectation that expressing a rule as weights changes its decisions.
+
+\section{Scheduling environment}
+The main test system has two zones, four individually committed generators (one slower thermal unit and one faster, costlier peaker in each zone), one capacity-limited link, renewable availability, a battery in each zone, and deferrable demand. The horizon is eight hourly periods. The model enforces minimum run times, thermal output limits and ramps, zonal energy balance, battery power and energy limits, and full terminal recovery of both battery state and deferred demand. The link's reserve and energy flows share its capacity. The system includes expensive emergency energy and an explicit upward reserve deficit. We tabulate both separately from total operating cost; a plan passing feasibility checks need not provide adequate service.
+
+The deterministic rule and the models receive the same complete demand, renewable and initial storage inputs. Physical parameters are fixed during training. As part of the transfer study, the decoder and deterministic baselines use the actual rerated limits; learned direct-policy weights and feature normalization are unchanged. The hybrid's fixed programmed branch uses those same physical limits, while the learned corrections are frozen. The experiment does not test forecast errors or topology generalization.
+
+\section{Methods}
+\paragraph{Direct learned policy.}
+A two-layer feed-forward network emits commitment logits and bounded controls for generation, renewable use, battery actions, deferred demand, intertie energy and reserve. We threshold the logits, then use an arithmetic minimum-on latch and constructive bounds to decode the continuous schedule. An initial supervised phase fits rule-generated plans; no MILP labels are used. During decision-based refinement, continuous controls receive derivatives of the realized physical cost and service penalties. For a sampled peak-unit command, we score the hard action and its hard alternative with the same continuous controls. Their observed cost difference weights a binary classification update. This does not differentiate through a fractional unit commitment. Independent NumPy replay checks the batched training arithmetic.
+
+\paragraph{Programmed policy.}
+A fixed first set of matrices computes hard peaker decisions and continuous storage, demand and line commands. We also write the weights of an affine/ReLU network that computes ramp-limited thermal merit dispatch. In that construction, the two operators
+\[
+  \max(a,b)=b+\operatorname{ReLU}(a-b),
+  \qquad
+  \min(a,b)=a-\operatorname{ReLU}(a-b)
+\]
+are used to encode the shutdown-reachable envelope and the forward dispatch recurrence. Inventory accounting and reserve limits remain constructive arithmetic. No examples, fitting or local search are needed to obtain the programmed weights. This policy is a compiled representation of a known rule, not a way to improve that rule by itself.
+
+\paragraph{Hybrid policy.}
+We take the programmed plan as the zero-correction output. A learned residual module can alter both hard commitment logits and continuous controls. The authored weights are held fixed. The same physical feedback used for the direct policy trains the residual module. A zero residual is checked to recover the programmed plan. No external planner is called to select or repair the output at inference.
+
+\paragraph{Deterministic timed comparator.}
+We implement an independent staged rule in compiled numerical code. It starts with an all-on local merit schedule and progressively evaluates a fixed sequence of up to 73 alternatives for flexible energy trajectories and peaker schedules. For each alternative, it checks dispatch using a finite hourly flow grid, thermal ramp envelopes, local headroom and the line capacity left for reserve. It maintains two explicit rankings: realized operating cost, and operating cost plus extra penalties of 500 EUR per MW\,h of reserve deficit and 500 EUR per MWh of emergency energy. The latter is the main service-aware comparator; neither ranking uses outcomes from the neural policies. We also compile the frozen direct network's forward pass and physical decoder and verify that the final scores match its original implementation. Thus the main comparison does not contrast compiled arithmetic with an interpreted model.
+
+\section{Evaluation protocol}
+Two independently trained checkpoints per learned approach are evaluated without adaptation. Each compiled comparison uses 80 new days per scenario family and checkpoint, with six interleaved timing repetitions per day. We use warm model weights and precompiled kernels; feature construction, forward pass, and plan materialization are timed. Independent physical and score checks are run outside the timer for all methods. We measure the share of calls returning by the deadline, then compare quality over days with at least one paired on-time result. We resample paired days, not timing repetitions, for uncertainty intervals.
+
+There are three scenario families, fixed before running the comparisons: (i) fresh draws from the training generator; (ii) a correlated demand pulse at a variable hour, with a different renewable curve and a cloud perturbation; and (iii) that type of weather and demand change plus derated thermal ramp rates, smaller capacities, a narrower intertie and a higher reserve requirement. There is no post-outcome screening. All profiles are synthetic. CPU latency depends on the platform and on the chosen deterministic stage order; the reported deadlines are experimental, not universal targets.
+
+\section{Results}
+\paragraph{Programming versus learning.}
+The authored networks match independently implemented arithmetic schedules to numerical tolerance on 256 two-zone days and 128 three-zone days. That agreement supports the construction, not a change in decision quality. On a separate pair of 96-day test sets, the hybrid lowers cost relative to the same programmed initialization by 6,077 and 6,370 EUR per day. Reserve deficits fall by 2.20 and 2.12 MW\,h and emergency energy by 16.38 and 18.41 MWh. The actual commitment differs on 126 of 192 days. A separate crossover study shows that adjusting only quantities explains almost all of the mean cost gain; adding the binary corrections contributes most visibly to reserve. Mean cost interaction intervals cover zero for both cohorts. These diagnostics do not establish that the method learns superior commitment decisions in general.
+
+\paragraph{Equal deadlines and compiled implementations.}
+With the earlier staged Python implementation, the direct model obtained substantially better cost and mean service at 2 ms on familiar profiles. The more demanding compiled comparator changes that conclusion. Most or all of its 73 candidates are available by 2 ms, and the compiled network's forward pass and construction are also much faster than the original implementation. On familiar scenarios, the direct model retains a cost and emergency-energy advantage at 2 ms, but its reserve deficit is significantly greater in both cohorts. With a demand and weather shift, the deterministic rule wins on all three outcomes; thermal and intertie rerating widens the gap. The hybrid partly limits the shift penalty compared with the direct model but does not recover superiority over the rule.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Network minus compiled service-aware rule at equal deadlines. Entries span the cohort means, using paired on-time days. Positive means worse for the network. The hybrid is compared at 5 ms, not at the direct policy's 2 ms.}
+\label{tab:frontier}
+\begin{tabular}{llrrr}
+\toprule
+Policy & Scenario family & Cost (kEUR/day) & Reserve (MW\,h) & Backup (MWh)\\
+\midrule
+Direct, 2 ms & Familiar & $-3.11$ to $-1.85$ & $+1.23$ to $+1.57$ & $-12.46$ to $-12.32$\\
+ & Front shift & $+23.61$ to $+24.15$ & $+6.79$ to $+7.30$ & $+55.64$ to $+58.19$\\
+ & Also rerated & $+29.85$ to $+30.12$ & $+23.77$ to $+24.25$ & $+83.85$ to $+87.80$\\
+\addlinespace
+Hybrid, 5 ms & Familiar & $-4.91$ to $-4.68$ & $+2.75$ to $+3.00$ & $-17.03$ to $-15.95$\\
+ & Front shift & $+6.51$ to $+9.55$ & $+4.08$ to $+4.67$ & $-0.28$ to $+5.47$\\
+ & Also rerated & $+7.93$ to $+10.97$ & $+14.64$ to $+16.95$ & $+9.14$ to $+17.89$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The compiled rule returned a candidate in all reported comparisons at the deadlines in Table~\ref{tab:frontier}. The direct network returned 99.4--100\% by 2 ms across the six cases. The hybrid returned between 66.9 and 100\% by 5 ms. Median latency for the fastest complete compiled direct policy spans 0.06--0.13 ms, versus 0.34--0.60 ms to complete the rule's full search. The rule has a useful candidate before completion of its search, so the end-to-end search time alone does not determine the comparison. At very short deadlines, the quality/coverage frontier differs, but the learned policy's poor performance under shift remains apparent.
+
+\paragraph{Offline headroom diagnostic.}
+We take the first eight days from each family and each cohort, for 48 reference cases, without looking at outcomes. A separate mixed-integer model is solved offline with a 0.6 s cap and supplies a bound for every selected case. Across the six family--cohort subsets, the mean cost-only compiled rule is 24.4--39.9\% above the mean incumbent; the lower bounds are close enough that this range barely changes. The diagnostic is not a same-time comparison. It shows that the negative learned result is not explained by an absence of room to improve the deterministic rule.
+
+\section{Discussion}
+Three claims must be distinguished. First, it is possible to express a useful constrained scheduling rule directly in weights. Second, learned corrections can measurably improve a specific programmed rule on its development distribution. Third, neither fact establishes that learning beats the best available procedural alternative at a deployment deadline. Our experiments support the first two claims and do not support the third as a general result.
+
+The strongest limitation is the narrow synthetic network. A fixed-size feed-forward model lacks explicit physical parameter conditioning in its latent representation, although the decoder sees the true constraints. The shift test intentionally exposes that mismatch. Physical validity is guaranteed only for the simplified scheduling equations, not for AC flows or security criteria. Finally, the deterministic comparator is a finite portfolio, not an optimal algorithm; compilation does not remove every implementation dependency. A more promising next experiment is to condition on asset and line parameters during training, test held-out weather and infrastructure settings without adaptation, and compare with an equally optimized and explicitly service-aware rule. Shortfall and completion rates should remain primary outcomes.
+
+\begin{thebibliography}{9}
+\bibitem{donti2017} P. Donti, B. Amos, and J. Z. Kolter (2017).
+Task-based end-to-end model learning in stochastic optimization.
+\textit{Advances in Neural Information Processing Systems}, 30.
+\href{https://arxiv.org/abs/1703.04529}{Preprint}.
+\bibitem{takehi2026} R. Takehi, J. Teoh, A. Zhang, and O. Khattab (2026).
+Sparks of Weight-Space Programming: LLMs can natively read \& write neural network weights.
+\href{https://rikiyat.github.io/blog/weight-space-programming/}{Research note}.
+\end{thebibliography}
+\end{document}
+

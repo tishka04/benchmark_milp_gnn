@@ -1,0 +1,41 @@
+% Include this file once in the preamble with \input{paper1/vt_mandate_revision}.
+% The commands below insert the proposed passages at the indicated locations.
+
+% Replace the current text inside the abstract environment.
+\newcommand{\vtMandateAbstract}{%
+Which power system scenarios should planners review when they can examine only one in ten? We rank the same 600 two-minute operating plans from five perspectives. Four emphasise unmet demand, avoidable cost, direct emissions or computing time. The fifth weighs all four concerns equally. When each specialised perspective gives its main concern 60\% of the weight, 48 cases appear on all five lists of 60. At 80\%, 40 of those cases remain. On one grid, all 30 two-minute plans served demand in full. A binding service rule flagged no days, although the weighted service score selected six. Before simulation, only the computing-time forecast found more priority cases than the balanced forecast in both the development and independent tests. On 400 new scenarios, the cost-specific forecast found seven of the 40 cases later flagged for cost. The balanced forecast found 11, and a cost forecast using six measures of model size found 12. Authorities can apply several mandates when reviewing completed plans. Before a screening rule excludes scenarios, they should test how many cases it misses under the intended mandate and how serious those omissions are.}
+
+% Add at the end of Section 2.2, after the paragraph defining the profile weights.
+\newcommand{\vtMandateMethods}{%
+In a sensitivity analysis, we keep the 600 two-minute plans, their strengthened cost references and the 60 available review places fixed. We give each specialised profile's main criterion 40\%, 60\% or 80\% of the weight, sharing the remainder equally among its other three criteria. The balanced profile always gives each criterion 25\%. We also test a binding service rule. Every plan leaving more than 0.001~MWh unserved is flagged. If more than 60 plans breach the limit, the 60 with the largest share of demand unserved receive the available places. If fewer breach it, all are reported and the rule leaves the remaining places open. In this test only the service list changes. The other four retain their baseline weights.}
+
+% Add at the end of Section 3.2, after the service--cost comparison.
+\newcommand{\vtMandateResults}{%
+The extent of agreement depends on how strongly each reviewer favours the main concern (Figure~\ref{fig:mandate_sensitivity}). At 40\% weight, the five lists shared 53 of their 60 cases. They shared 48 at 60\% and 40 at 80\%. All 40 belonged to the original group of 48. Raising the weight from 60\% to 80\% replaced one case each on the service and cost lists and four each on the time and emissions lists. One change illustrates what this means for review. A plan that served all demand but emitted 0.200 tonnes of direct CO$_2$ per MWh served moved from 131st to 33rd on the emissions list.%
+\par
+The binding service rule flagged 118 plans. All 71 cases appearing on at least one baseline list breached the limit, so limiting those baseline rankings to breaches would leave them unchanged. Giving the 60 available service reviews to the breaches with the largest shares of demand unserved replaced three cases on the original service list. With the other four lists held fixed, 45 cases then appeared on all five. The other 58 plans also breached the limit and would remain on the authority's register of service failures.}
+
+% Place after the results paragraph above; the graphic is included with the revision.
+\newcommand{\vtMandateFigure}{%
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\linewidth]{figures/vt_mandate_sensitivity.pdf}
+\caption{Sensitivity of the five review lists to the mandate, using the same 600 two-minute plans and 60 places per list. Left: cases appearing on every list. Percentages give the main weight in each specialised profile. The service rule replaces the baseline service list with the 60 largest shares of demand unserved among plans breaching the limit. Right: places that changed in each list when the main weight rose from 60\% to 80\%. Each replacement counts one departure and one arrival as a single change.}
+\label{fig:mandate_sensitivity}
+\end{figure}}
+
+% Replace the paragraph immediately after Table \ref{tab:review} in Section 3.3.
+\newcommand{\vtScreeningResults}{%
+On the 400 independent scenarios, each forecast selected ten cases in each of four groups of 100. Of the 40 cases identified in hindsight as priorities for cost, the cost-specific forecast found seven, the balanced forecast found 11 and a cost forecast using only six measures of model size found 12 (Table~\ref{tab:review}). The corresponding numbers missed were 33, 29 and 28. All three rules missed one plan whose modelled cost exceeded its best known feasible alternative by 4.26 million euros (3.93\% of the absolute reference cost). A random selection of the same size would find four on average. Computing time was the only priority for which the tailored 22-indicator forecast found more cases than its balanced counterpart in both tests: 37 versus 32 of 60 development cases, and 16 versus 13 of 40 independent cases. These are observed differences in counts. For both cost and computing time, the paired 95\% intervals for the difference in independent recall included zero. Appendix~\ref{app:selection} examines the consequences of the omissions.}
+
+% Add in the fixed-grid subsection or use to replace the paragraph's existing
+% discussion of full service on all 30 days. Use this passage only once.
+\newcommand{\vtServiceDays}{%
+On the 30 days studied on one grid, the binding service rule flagged four plans at 30 seconds. The weighted service list included two of those four. Together they accounted for about 245 of the 249~MWh left unserved, while the other two plans left 3.46 and 0.21~MWh unserved. At two minutes, all 30 plans served demand in full. The binding rule therefore flagged no days. The six days on the weighted service list were distinguished entirely by cost, emissions and computing time.}
+
+% Replace the opening policy paragraphs of Section 5. Retain the paper's separate
+% finding on the allocation of computing time only once (it is included here).
+\newcommand{\vtMandateConclusion}{%
+An authority commissioning a flexibility study should specify which outcomes warrant investigation and which requirements every plan must meet. Once plans are available, it can rank the same outcomes under several mandates and report both the common cases and those that enter for a particular reason. At two minutes, raising the weight on each reviewer's main concern from 60\% to 80\% reduced the common list from 48 cases to 40. An authority with a binding service requirement also needs the full count of breaches. Here 118 plans breached the limit, although the team had only 60 places for review.%
+\par
+Before simulation, the mandate defines the cases a screening rule needs to find. Whether a forecast trained for that mandate finds them is an empirical question. The cost-specific forecast missed 33 of the 40 independent cost-priority cases, and even the six-count forecast missed 28. Before authorising a rule to exclude scenarios, a planning authority should require a test on a separate set of cases for which all plans are computed. At the intended review quota, that test should report how many priority cases each rule misses and the consequences of those omissions in MWh, euros or the measure relevant to the mandate. Allocating computing time is a separate decision: on these independent cases, using three indicators to distribute the same time budget produced 362 plans meeting both cost and service requirements, compared with 351 under equal time.}

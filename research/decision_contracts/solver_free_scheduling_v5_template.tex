@@ -1,0 +1,55 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,booktabs}
+\usepackage[hidelinks]{hyperref}
+\title{What Breaks Solver-Free Unit Commitment under Stress?\\
+\large Evidence from a Two-Zone Scheduling Benchmark}
+\author{Working draft}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A neural scheduler can predict both hard commitment and continuous dispatch in a single pass, but an arithmetically feasible schedule can still rely heavily on emergency energy or leave reserve uncovered. We test a physically parameterized neural policy and a compiled, service-aware heuristic at a common two-millisecond CPU deadline. On ordinary days, the neural policy cuts cost and improves both service measures in two independent replications. Shifted conditions expose a different picture: coordinating dispatch with nodal load lowers emergency energy, but can leave too little reserve; changing the reserve head alone does not address this. A matched training-coverage intervention separates sensitivity to the training distribution from the effect of decoder architecture. @@ABSTRACT@@
+\end{abstract}
+
+\section{Question and scope}
+Can one forward pass produce a better schedule than a strong rule can produce in the same time? We compare cost, emergency energy, reserve shortfall, and deadline completion separately. We do not set out to match the optimum of a mixed-integer solver. The benchmark is a synthetic two-zone, eight-hour system with two thermal units per zone, renewable generation, battery and demand response in each zone, and one capacity-limited link. Minimum up time, ramping, nodal energy balance, line use by energy and reserve, and terminal storage and demand recovery enter the feasibility checker. The checker allows explicitly reported emergency supply and reserve shortfall. No result here establishes real-grid or AC feasibility.
+
+\section{Policies and attribution}
+\paragraph{Constructive neural scheduler.}
+A two-layer feed-forward model takes the forecast trajectory and physical parameters, and predicts binary commitment commands plus continuous controls. Commitment is latched to respect minimum up time. The battery and deferred-demand trajectories obey their terminal targets by construction. For each zone and hour, let \(d^{\mathrm{net}}\) be load after the policy's own demand response, storage, scheduled exchanges, and available renewable use. If the two units have reachable dispatch intervals \([l_i,u_i]\), the learned total \(q\) is a bounded correction about \(\operatorname{clip}(d^{\mathrm{net}},l_1+l_2,u_1+u_2)\). A learned share \(s\in[0,1]\) then gives
+\[
+  p_1 = \max(l_1,q-u_2)
+        +s\{\min(u_1,q-l_2)-\max(l_1,q-u_2)\},\qquad p_2=q-p_1.
+\]
+Thus local energy decisions and thermal headroom are coupled without searching over schedules. A separate reserve head predicts signed transfer, zonal reserve totals around local requirements, and shares bounded by deliverable per-unit headroom. There is no call to another planner or optimizer in the forward pass.
+
+\paragraph{Training and fixed-energy diagnostic.}
+A deterministic arithmetic teacher is used only to initialize earlier models; subsequent updates use the decoded cost and service outcomes. Gradients apply to continuous controls. For commitment, the training loss compares the outcome of an actual hard bit flip against the original hard plan and uses the resulting binary preference; no optimization solver or fractional commitment is used. A reserve-aware variant also penalizes a fixed-energy lower bound on reserve shortfall. Write \(R_z\) for the reserve requirement, \(H_z\) for total physically deliverable local reserve before transfers, \((x)_+=\max(x,0)\), and \(C_{\rm free}\) for the remaining line capacity. On the two-zone, one-link system this bound per interval is
+\[
+  \sum_z (R_z-H_z)_+
+  -\min\left\{ C_{\rm free},
+  \min((R_1-H_1)_+,(H_2-R_2)_+)
+  +\min((R_2-H_2)_+,(H_1-R_1)_+)\right\}.
+\]
+It splits actual reserve shortfall into an energy-plan component and a residual component attributable to reserve allocation, without changing commitments, production, or energy exchange in the diagnosis. It is not invoked during inference. Compiled predictions are checked against the tensor implementation and an independent physical validator.
+
+\paragraph{Comparator and protocol.}
+The compiled rule evaluates fixed families of arithmetic merit, flexibility, and commitment schedules. It exposes the best available plans after 1, 8, 24 and 73 candidates. We use its service-aware ranking (cost plus EUR 500 per MWh each of emergency energy and reserve deficit). The neural policy emits one plan. Both paths are compiled and warmed up, order is rotated across repeated CPU calls, and all methods see identical input days. Results at two milliseconds pair plans that actually finished by that deadline; a missing plan is not replaced with a heuristic. Confidence intervals are paired bootstraps across days, not across repeated runtime calls. They describe the sampled benchmarks, not field uncertainty.
+
+\section{Results}
+\paragraph{Controls before varying training coverage.}
+A model trained without physical inputs did not consistently lose to the explicit-input model under asset rerating. Changing only the thermal parameterization to use nodal residuals reduced cost and emergency energy in all ten cohort--regime cells in the matched decoder study. Under the two hardest test cells, this intervention cut emergency energy by 34--62 MWh versus independently parameterized neural dispatch, but added 11--15 MWh of reserve deficit. Against the rule, the nodal method remained more expensive in those cells. Even allocating reserve optimally \emph{after} fixing the energy plan would still leave roughly 7--13 MWh more reserve deficit than the rule on compound stress, separating a physical lack of margin from reserve misallocation. The reserve-aware policy subsequently achieved EUR 8.83--9.42k lower cost, 22.11--23.95 MWh less emergency energy, and 0.32--0.42 MWh less deficit in two 80-day ordinary-day cohorts. All corresponding paired intervals favored the policy. Its extra loss on physical headroom did not consistently lower the reserve floor in harder regimes.
+
+\paragraph{Matched training coverage.}
+The final study starts each independent cohort from its own prior reserve-aware weights. It preserves architecture, loss, optimizer, 14 epochs, and 13 training grids with 64 days each. In the coverage arm, six ordinary training-grid groups are replaced by randomized stressed grids. Within each replacement group, half of the training profiles follow a separate localized demand and PV disruption generator. The nominal control uses the same architecture and matched training budget but no replacement. An unmodified earlier checkpoint is also replayed. Candidate grid combinations and profiles used for evaluation are excluded from training; the new test weather generator is separate from all training generators. Moderate stress is within the component ranges of the enhanced training; severe stress has slower ramps and tighter interties than the enhancement. Evaluation uses 120 test days per grid/weather cell in each cohort; the same new-weather days are used across physical regimes in a cohort to isolate the physical changes.
+
+@@TABLE@@
+
+@@RESULTS@@
+
+\section{Interpretation and limitations}
+@@DISCUSSION@@
+These are results for one synthetic topology and a warm, single-process CPU benchmark. They do not establish large-system generalization, field reliability, or a general finding about neural unit commitment. The comparator has real room for improvement: on a separate 48-case offline sample its cost-only variant was 24--40\% above the bounded mixed-integer reference. That reference was never used to fit the neural policies. A deployment-facing comparison should vary topology and horizon, repeat across platforms, use independently generated operational inputs, and specify acceptable service margins before observing outcomes.
+
+\end{document}

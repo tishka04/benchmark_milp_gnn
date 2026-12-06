@@ -1,0 +1,191 @@
+"""Joint full-day fossil status and routed nuclear replacement on a signed tree."""
+import argparse,hashlib,json
+from pathlib import Path
+from statistics import median
+from .benchmark_native_routed_nuclear_diversify import run as diverse
+from time import perf_counter
+import numpy as np
+from numba import njit
+import torch
+
+from .benchmark_native_ramp_adjacent_pair_budget import a,build,CAP,finish,apply_bounded,prepare,room_path,send_path
+from .benchmark_native_decoder import T,U,V,N,TM,TR,TS,TD,TP,TU,TF,TK,NC,NK,SL
+EPS=1.e-7
+
+from contextlib import contextmanager
+
+
+from .benchmark_native_decoder import T,U,V,N,SO,SW,WI,WW,SL,O,HS,C,B,P,PD,TF,TK,NK,BC,PC,D
+from src.operational_exit.physics import physical_cost
+from .benchmark_native_decoder import as_plan
+
+def masks(c,p):
+    top=c.topology[:-1]
+    ids=top[:,2].astype(int)
+    use=np.abs(p[4][ids])/np.maximum(top[:,4,None],1.e-9)
+    severity=np.mean(use>=.95,axis=1)
+    cuts=np.flatnonzero(severity>=.25)
+    cuts=cuts[np.argsort(-severity[cuts],kind="stable")[:max(1,len(c.st)//8)]]
+    cut=set(cuts.tolist())
+    group=np.arange(len(c.st))
+    # Topology listed leaves to root. Labels from parents are already ready
+    # when visiting in reverse.
+    for i in range(len(top)-1,-1,-1):
+        a,b=top[i,:2].astype(int)
+        if i not in cut:group[a]=group[b]
+    return group,top,cuts
+
+def cost_by_zone(c,x,b):
+    dt=c.costs[0]
+    return (dt*(c.st[:,TF]*(x[T].sum(1))+c.st[:,NK]*x[N].sum(1)
+           +c.costs[3]*x[SL].sum(1)+c.costs[4]*(x[SW]+x[WW]).sum(1)
+           +c.costs[5]*x[HS].sum(1)+c.costs[6]*x[O].sum(1)
+           +c.st[:,BC]*(x[C]+x[B]).sum(1)+c.st[:,PC]*(x[P]+x[PD]).sum(1)
+           +np.sum(b*c.dr_cost,axis=(1,2)))+c.st[:,TK]*x[V].sum(1))
+
+def trade(c,m):
+    return c.costs[0]*(c.costs[1]*m[0].sum()+c.costs[2]*m[1].sum())
+
+def repaired(c,p,q,top,cuts):
+    x=q[2].copy()
+    demand=np.zeros_like(x[SL])
+    for i in cuts:
+        k,v,l,sg,_=top[i]
+        k,v,l=int(k),int(v),int(l)
+        d=sg*(p[4][l]-q[4][l])
+        demand[k]+=d
+        demand[v]-=d
+    # More ideal net export from a node requires more injection.
+    d=np.maximum(demand,0.)
+    v=np.minimum(d,x[O]);x[O]-=v;d-=v
+    v=np.minimum(d,x[WW]);x[WW]-=v;x[WI]+=v;d-=v
+    v=np.minimum(d,x[SW]);x[SW]-=v;x[SO]+=v;d-=v
+    x[SL]+=d
+    b=np.maximum(-demand,0.)
+    v=np.minimum(b,x[SL]);x[SL]-=v;b-=v
+    v=np.minimum(b,x[WI]);x[WI]-=v;x[WW]+=v;b-=v
+    v=np.minimum(b,x[SO]);x[SO]-=v;x[SW]+=v;b-=v
+    x[O]+=b
+    return x
+
+def splice(data,c,p,q):
+    group,top,cuts=masks(c,p)
+    if not len(cuts):return p,0,0
+    z=repaired(c,p,q,top,cuts)
+    old=cost_by_zone(c,p[2],p[3])
+    new=cost_by_zone(c,z,q[3])
+    root=int(c.topology[-1,0])
+    old[root]+=trade(c,p[5]);new[root]+=trade(c,q[5])
+    x=p[2].copy();blocks=p[3].copy();f=p[4].copy();m=p[5].copy()
+    chosen=set()
+    for g in np.unique(group):
+        yes=group==g
+        if new[yes].sum()>=old[yes].sum()-1.e-6:continue
+        if z[T,yes].sum()>p[2][T,yes].sum()+1.e-7:continue
+        if np.any(z[SL,yes]>p[2][SL,yes]+1.e-8):continue
+        if np.any(z[SL,yes]>c.dyn[yes,:,D]+1.e-7):continue
+        chosen.add(g)
+        x[:,yes]=z[:,yes];blocks[yes]=q[3][yes]
+        if yes[root]:m[:]=q[5]
+    for k,j,l,_,_ in top:
+        k,j,l=int(k),int(j),int(l)
+        if group[k]==group[j] and group[k] in chosen:f[l]=q[4][l]
+    ans=(0.,c.costs[0]*float(x[SL].sum()),x,blocks,f,m)
+    actual=sum(physical_cost(data,as_plan(ans)).values())
+    ans=(actual,*ans[1:])
+    return ans,len(chosen),len(cuts)
+
+
+
+from . import benchmark_native_feedback_commit as boot
+
+def snapshots(net,recipes,rank,ck,r,arm,budget,depth):
+    e=boot.e
+    original=e.selection
+    captured=[]
+    def record(c,memo,p,q,metrics):
+        # Same order and same finish calls as the original selection, even when tied.
+        pe=e.finish(c,p,memo)
+        pm=metrics(pe)
+        if p is q:return p,pe,pm
+        qe=e.finish(c,q,memo)
+        qm=metrics(qe)
+        if e.dominates(qe,qm,pe,pm):
+            captured.append(pe)
+            return q,qe,qm
+        captured.append(qe)
+        return p,pe,pm
+    if arm!="base":e.selection=record
+    def finish_top(c,p):
+        p=finish(c,p);p,_=apply_bounded(c,p,[0.,100.,500.,2000.])
+        return diverse(c,p,"fill",prepare(c,depth),budget)
+    try:
+        data,c,p,*_=build(net,recipes,rank,ck,r,[],CAP)
+    finally:
+        e.selection=original
+    p,info=finish_top(c,p)
+    raw=a.verify(data,c,p)
+    if not captured:return dict(raw,**info,early=0,spliced=0,cuts=0,splice_reject=0)
+    q=captured[-1]
+    if arm=="complete":q,_=finish_top(c,q)
+    z,parts,cuts=splice(data,c,p,q)
+    if parts:
+        try:
+            candidate=a.verify(data,c,z)
+            if candidate["eur"]+1.e-6<raw["eur"] and candidate["direct_co2_t"]<=raw["direct_co2_t"]+1.e-7 and np.all(z[2][SL]<=p[2][SL]+1.e-8):
+                return dict(candidate,**info,early=1,spliced=parts,cuts=cuts,splice_reject=0)
+        except AssertionError:
+            return dict(raw,**info,early=1,spliced=0,cuts=cuts,splice_reject=1)
+    return dict(raw,**info,early=1,spliced=0,cuts=cuts,splice_reject=0)
+
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    for k in ("cohort","checkpoint","out"):
+        parser.add_argument("--"+k,type=Path,required=True)
+    opt=parser.parse_args()
+    opt.out.mkdir(exist_ok=True,parents=True)
+    ck=torch.load(opt.checkpoint,weights_only=True)
+    torch.set_num_threads(1)
+    rank=a.d.rank_model();rank.load_state_dict(ck["weights"]);rank.eval()
+    net,recipes=a.d.get_models()
+    cohort=json.loads(opt.cohort.read_bytes())["test"]
+    protocol=dict(ids=[p["scenario_id"] for p in cohort],sha=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),budget=8,depth=14)
+    conf=opt.out/"protocol.json"
+    if conf.exists():assert json.loads(conf.read_bytes())==protocol
+    else:conf.write_text(json.dumps(protocol))
+    rows=[]
+    arms=("base","reuse","complete")
+    for i,it in enumerate(cohort):
+        uid=it["scenario_id"];dst=opt.out/(uid+".json")
+        if dst.exists():
+            row=json.loads(dst.read_bytes())
+        else:
+            row={};ts={arm:[] for arm in arms}
+            for repeat in range(3):
+                j=(i+repeat)%len(arms)
+                for arm in arms[j:]+arms[:j]:
+                    t=perf_counter()
+                    measures=snapshots(net,recipes,rank,ck,dict(file=it["path"],uuid=uid),arm,protocol["budget"],protocol["depth"])
+
+                    ts[arm].append(perf_counter()-t)
+                    row[arm]=measures
+            for k,tm in ts.items():row[k]["seconds"]=median(tm[1:])
+            assert all(row[k]["eur"]<=row["base"]["eur"]+1.e-5 for k in arms[1:])
+            assert all(row[k]["direct_co2_t"]<=row["base"]["direct_co2_t"]+1.e-5 for k in arms[1:])
+            tmp=dst.with_suffix(".tmp");tmp.write_text(json.dumps(row));tmp.replace(dst)
+        rows.append(row)
+        print(i+1,[(k,round(row[k]["eur"]-row["base"]["eur"]),row[k]["accepted"],row[k]["off"]) for k in arms[1:]],flush=True)
+    rep=dict(n=len(rows))
+    for arm,base in (("reuse","base"),("complete","base"),("complete","reuse")):
+        d=rep[arm+"_vs_"+base]={}
+        for k in ("eur","ens","direct_co2_t","seconds","mwh","checks","accepted","off","early","gross_exports","gross_imports","spliced","cuts","splice_reject"):
+            v=np.array([r[arm][k]-r[base][k] for r in rows])
+            d[k]=dict(med=float(np.median(v)),p90=float(np.quantile(v,.9)),total=float(v.sum()),
+                      lower=int((v< -1.e-6).sum()),higher=int((v>1.e-6).sum()))
+    (opt.out/"summary.json").write_text(json.dumps(rep,indent=2))
+    print(rep,flush=True)
+
+if __name__=="__main__":
+    main()

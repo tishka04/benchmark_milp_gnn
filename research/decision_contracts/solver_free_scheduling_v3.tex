@@ -1,0 +1,110 @@
+% Standalone research draft; compile with pdfLaTeX, XeLaTeX or Tectonic.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\pos}[1]{[#1]_+}
+\newcommand{\eur}{\textup{EUR}}
+\title{Learning When and How Much to Shift\\
+Solver-Free Continuous Flexibility with Fixed Unit Commitment}
+\author{Th\'eotime Coudray\\
+\small UMI SOURCE, Universit\'e Paris-Saclay, UVSQ, IRD}
+\date{Working draft}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+A day-ahead power-system schedule can incur substantial avoidable cost even if its generator commitments are retained. We ask whether a neural policy can reduce this cost by directly adjusting storage and flexible demand, without calling an optimization solver or using optimal solution labels. The policy predicts continuous inventory trajectories and uses closed-form bounds to guarantee ramp-compatible battery actions and full recovery of deferred demand. The thermal commitments and intertie energy flows are shared with a deterministic multicycle rule. With one additional proposal per day and a common acceptance rule, the policy reduces mean cost by 1.40\% relative to a second multicycle proposal and by 1.30\% relative to a single exact local sensitivity step across two independent three-zone test portfolios (128 days). Mean reserve deficit and emergency energy both fall. A zero-shot test on two five-zone stress portfolios (128 days) retains smaller relative cost gains and lower mean shortfalls. On a separate diagnostic portfolio with offline MILP references, the guarded policy remains about 8\% above the reference. The result supports learning continuous flexibility decisions conditional on fixed commitments and exchanges; it does not establish a general replacement for mixed-integer unit commitment.
+\end{abstract}
+\noindent\textbf{Keywords:} unit commitment; demand response; batteries; decision-focused learning; reserve delivery.
+
+\section{Introduction}
+The binary decisions in unit commitment receive much of the attention in learned scheduling. But even a good choice of which units to run leaves a separate operational question: which hours should carry the load? For example, deferring demand at a peak can reduce backup use at that hour but trigger it later, when the energy is recovered. A battery may help at either end of this shift, depending on local ramp limits and the availability of imports.
+
+We isolate this continuous part of the task. Our learner receives the same day-ahead information and starts from the same arithmetic rule as each comparator. It adjusts only the battery inventory and demand-backlog schedules. We ask whether a direct policy trained on physically realized outcomes improves on (i) a second multicycle rule and (ii) an exact local sensitivity correction using the same physical accounting. We use a MILP only for a separate, retrospective benchmark.
+
+Decision-focused learning commonly trains a predictor for decisions taken downstream \cite{donti2017,elmachtoub2022}. Here the learned object is part of the dispatch itself. The decoder shares the objective of embedding feasibility into the representation \cite{donti2021}, but makes the storage and demand bounds explicit and does not run an iterative repair. We make an empirical claim for these power-system experiments, not a claim that the decoder or differentiation principle is new.
+
+\section{Model and shared rule}
+We study synthetic day-ahead schedules with 24 hourly periods. The main network is a chain of three zones, each with a slower, cheaper thermal unit, a faster peaking unit, variable renewable availability, a battery, and deferrable demand. The model enforces zonal energy balance, thermal ramping and commitment logic, and shared line limits for energy transfers and deliverable upward reserve. A five-zone chain with stressed synthetic profiles tests transfer to a larger network. The study treats the full-day profiles as known and tests neither forecast error nor real-time recourse.
+
+The shared deterministic rule constructs a fixed commitment and an anticipatory dispatch based on a network-aware merit order. For its storage and demand schedules, it pairs hours with attractive spreads in a day-ahead scarcity proxy; the proxy reflects local load net of renewables, thermal fuel costs, and provisional backup and reserve shortfalls. Cycle volumes are capped by physical limits. On both training portfolios, enforcing that neither mean service metric deteriorates relative to the debt-only candidate selects one battery cycle and up to eight demand-shift cycles as the common rule. The thermal schedule and energy flows of that rule are then fixed for all proposals in a given comparison. Thermal outputs and reserve allocations are recomputed by the same constructive merit-order routines as flexibility changes.
+
+The objective includes thermal fuel, online and startup costs, a fee on deferred demand, emergency supply, spillage, procured reserve, and reserve shortfalls. Emergency energy and reserve deficits are explicitly accounted for, so a schedule that satisfies the physical checker need not fully meet the intended service standard. We report these quantities separately from cost.
+
+\section{Direct trajectory policy}
+Let \(s_t\) denote battery energy and \(h_t\) the deferred demand still outstanding at the beginning of hour \(t\), for one zone. At the end of the episode, \(s_T=s_0\) and \(h_T=h_0=0\). For an hour with \(L=T-t-1\) periods remaining, the battery's admissible next-state interval is
+\begin{align}
+  \ell^s_t &= \max\{0,\ s_t-P/\eta,\ s_0-L\eta P\}, \\
+  u^s_t &= \min\{S,\ s_t+\eta P,\ s_0+LP/\eta\},
+\end{align}
+where \(S\) is energy capacity, \(P\) is the common charge/discharge power limit, and \(\eta\) is the one-way efficiency. The demand-backlog interval is
+\begin{align}
+  \ell^h_t &= \max\{0,\ h_t-R\}, \\
+  u^h_t &= \min\{H,\ h_t+\min(D,0.30d_t),\ LR\},
+\end{align}
+where \(R\) limits hourly recovery, \(H\) is maximum outstanding demand, \(D\) limits hourly deferral, and \(d_t\) is unshifted demand. The reachability terms guarantee that the required terminal values remain accessible. Starting from a valid initial state, clipping to these intervals at each step preserves that invariant.
+
+The network proposes a signed deviation for each next state around the shared rule's trajectory. For example, \(s_{t+1}=\clip(s^{\rm rule}_{t+1}+\eta P a^s_t,\ell^s_t,u^s_t)\) with \(a^s_t\in[-1,1]\). The signed increment \(s_{t+1}-s_t\) determines either charge or discharge, not both. A positive change in \(h_t\) defers energy and a negative one recovers it. The terminal conditions ensure no permanent curtailment through demand shifting. These bounds enforce the battery's own power limits; the separate thermal dispatch enforces generator ramps.
+
+The policy uses a shared width-32 convolutional network that sees each zone's timetable, local rule diagnostics and trajectory, and pooled temporal and spatial features. Weight sharing permits inference on five zones without retraining. It is trained by differentiating the piecewise arithmetic of clipping, ramp-limited merit-order dispatch and reserve transfers. The loss is the realized operating cost with optional extra weights on the two service deficits, plus a small squared-action penalty. No binary is relaxed or learned, no optimal schedules are training targets, and no LP or MILP is called in training or inference. A separate NumPy replay checks each predicted schedule, its commitment and energy flows, and its terminal states.
+
+\section{Comparison protocol}
+Each of two independently generated portfolios has 96 training days, 32 validation days, and 64 test days. The two five-zone stress sets have 64 days each. We select the checkpoint and extra service weights on the three-zone validation set, preferring policies whose mean deficits do not rise. The validation sets also select the parameters of the deterministic comparators. No test or five-zone outcome is used to tune a model or comparator. The gradient check is a follow-up control; its step and penalty are fitted on validation only.
+
+Every guarded arm evaluates the common plan and one additional proposal. The deterministic pair comparator uses a second multicycle trajectory (two battery cycles and eight demand cycles selected in both portfolios). The local sensitivity comparator differentiates the same realized cost and service penalties at the common plan, normalizes each channel by its largest absolute sensitivity on the day, and takes one bounded step. The two comparators and the network all use the same fixed energy flows and thermal states. The additional proposal is retained only if it reduces cost without increasing either service deficit relative to the common plan on that day. This rule protects against deterioration relative to the shared plan, not necessarily relative to the additional proposal of another arm. The matched budget is the number of whole-plan replays, not a formal equal-FLOP guarantee.
+
+We summarize mean paired differences with percentile bootstrap intervals, resampling days within each portfolio and keeping the two fitted models fixed. These intervals describe variation across evaluation days, not uncertainty over the full space of possible grids or training runs.
+
+\section{Results}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Held-out means per day. Lower is better for all outcomes. The network rows use the same acceptance criterion as the two comparators.}
+\label{tab:performance}
+\begin{tabular}{llrrr}
+\toprule
+Network & Schedule & Cost (\(\eur\)) & Reserve deficit (MW\,h) & Backup (MWh)\\
+\midrule
+3 zones & Shared multicycle & 149,589 & 9.01 & 2.04\\
+& Second multicycle & 149,468 & 9.01 & 1.82\\
+& One sensitivity step & 149,324 & 8.64 & 1.51\\
+& Learned trajectories & 147,378 & 6.84 & 0.76\\
+\addlinespace
+5 zones & Shared multicycle & 324,811 & 13.92 & 1.91\\
+& Second multicycle & 324,767 & 13.88 & 1.89\\
+& One sensitivity step & 324,671 & 13.78 & 1.56\\
+& Learned trajectories & 322,317 & 11.35 & 0.42\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At three zones, the network saves \(\eur\,2{,}089\) per day versus the second multicycle rule (95\% interval \([-2{,}429,-1{,}749]\) for the network-minus-rule difference). It saves \(\eur\,1{,}945\) per day against one sensitivity step (\([-2{,}293,-1{,}598]\)). Reserve deficit and emergency energy also fall on average against both comparators in each portfolio. The unguarded network achieves a lower mean cost than the guarded one, but the latter offers a day-level protection against service deterioration relative to the common rule.
+
+Without retraining, the network also beats both guarded comparators on the five-zone stress profiles. The mean advantage over a sensitivity step is \(\eur\,2{,}354\) per day (\([-2{,}800,-1{,}912]\)), or 0.72\%. Guarding matters: in one five-zone portfolio, the raw network reduced mean cost and reserve deficit but slightly increased backup relative to the shared rule. The protected and raw policies should therefore not be treated as interchangeable.
+
+As a separate diagnostic, we replay the learned policies on 32 previously used three-zone days with archived MILP incumbents and lower bounds. The common multicycle rule costs \(\eur\,153{,}087\) per day; the guarded learned policies cost \(\eur\,150{,}721\)--\(151{,}240\), compared with a MILP incumbent mean of \(\eur\,139{,}710\) and mean lower bound of \(\eur\,139{,}652\). The resulting benchmark gap is approximately 7.9--8.3\%. These archived days informed earlier diagnostics, so they are not an additional blind model-selection test.
+
+\section{Discussion and limitations}
+The comparison indicates that learning continuous trajectories can add value after a meaningful rule has already fixed the commitment and exchanges. The advantage over one local sensitivity step suggests that the result cannot be attributed simply to having access to the gradient at the current schedule. It does not show that the learned policy would beat several exact sensitivity steps, a continuous solver, or a more sophisticated deterministic scheduling method at equal wall-clock time.
+
+The strongest result is conditional. The experiments do not establish that the policy can replace the rule that sets the generator binaries and intertie energy flows. The jointly enforceable limits are those represented by the stylized model, not full AC network limits or a reliability standard. There are two independent training portfolios but only one main network family, and all scenario data are synthetic. A natural next test is to separate the value of scenario-dependent decisions from the value of a learned average temporal correction, then compare against a stronger continuous adaptation under a measured wall-clock budget. Reintroducing discrete learning should be a separate experiment, not part of the claim supported here.
+
+\begin{thebibliography}{9}
+\bibitem{donti2017} P. Donti, B. Amos, and J. Z. Kolter (2017).
+Task-based end-to-end model learning in stochastic optimization.
+\textit{Advances in Neural Information Processing Systems}, 30.
+\href{https://arxiv.org/abs/1703.04529}{Preprint}.
+\bibitem{elmachtoub2022} A. N. Elmachtoub and P. Grigas (2022).
+Smart Predict, then Optimize. \textit{Management Science}, 68(1), 9--26.
+\href{https://doi.org/10.1287/mnsc.2020.3922}{DOI}.
+\bibitem{donti2021} P. L. Donti, D. Rolnick, and J. Z. Kolter (2021).
+DC3: A learning method for optimization with hard constraints.
+\textit{International Conference on Learning Representations}.
+\href{https://arxiv.org/abs/2104.12225}{Preprint}.
+\end{thebibliography}
+\end{document}
+

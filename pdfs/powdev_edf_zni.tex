@@ -1,0 +1,163 @@
+% Standalone Beamer source. Compile twice with pdfLaTeX or once with Tectonic.
+% Each frame includes English speaker notes, hidden in the projected version.
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+
+\definecolor{ink}{HTML}{153447}
+\definecolor{teal}{HTML}{006E68}
+\definecolor{muted}{HTML}{425D68}
+\definecolor{rulecolor}{HTML}{B7C9C8}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=teal}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{headline}{}
+\setbeamertemplate{frametitle}{}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeameroption{hide notes}
+\hypersetup{colorlinks=true,urlcolor=teal}
+
+\title{Choosing Scenarios and Solvers for Power System Scheduling}
+\subtitle{How operating priorities and decision deadlines shape the choice}
+\author{Théotime Coudray}
+\institute{UMI SOURCE, UVSQ / IRD}
+\date{30 November 2026}
+
+\newcommand{\labeltext}[1]{{\color{teal}\small\bfseries #1\par}}
+\newcommand{\slideheading}[2]{%
+  \frametitle{#2}%
+  \labeltext{#1}\vspace{1.2mm}%
+  {\color{ink}\fontsize{20}{23}\selectfont\bfseries #2\par}%
+  \vspace{3.2mm}}
+\newcommand{\highlight}[1]{\textcolor{teal}{\textbf{#1}}}
+\newcommand{\discussion}[1]{%
+  \vfill
+  {\color{rulecolor}\rule{\linewidth}{0.55pt}\par}\vspace{1.5mm}%
+  {\color{teal}\bfseries #1\par}}
+\newcommand{\archiverow}[2]{%
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.215\textwidth}\highlight{#1}\end{column}
+    \begin{column}{.765\textwidth}#2\end{column}
+  \end{columns}\par\vspace{1.8mm}}
+
+\setbeamertemplate{footline}{%
+  \hbox to \paperwidth{\hskip9mm%
+    {\color{muted}\fontsize{7.5}{9}\selectfont
+      PowDev \enspace$\cdot$\enspace EDF R&D \enspace$\cdot$\enspace 30 November 2026}%
+    \hfill{\color{muted}\fontsize{7.5}{9}\selectfont
+      Théotime Coudray, UMI SOURCE \hspace{3mm} \insertframenumber/\inserttotalframenumber}%
+    \hskip9mm}\vskip2.4mm}
+
+\begin{document}
+
+\begingroup
+\setbeamercolor{background canvas}{bg=ink}
+\begin{frame}[plain,c]
+\frametitle{\inserttitle}
+{\color{white!72!teal}\small\bfseries PowDev \quad Research meeting with EDF R&D\par}
+\vspace{7mm}
+{\color{white}\fontsize{25}{29}\selectfont\bfseries
+Choosing Scenarios and Solvers\\for Power System Scheduling\par}
+\vspace{3.5mm}
+{\color{white!85!teal}\large\insertsubtitle\par}
+\vspace{9mm}
+{\color{white}\normalsize\insertauthor\par}
+{\color{white!72!teal}\small\insertinstitute\quad$\cdot$\quad\insertdate\par}
+\note{A day-ahead schedule specifies which units to commit and how to use
+generation and storage to meet demand. Across the three papers, the intended
+use of that schedule determines which cases to examine, how to compare methods,
+and which method to run for a new case.}
+\end{frame}
+\endgroup
+
+\begin{frame}[t]
+\slideheading{Paper 1 \quad Critical for Whom?}{Which days should each reviewer flag?}
+\labeltext{Objective}
+Identify the days worth examining \textbf{before computing a schedule}.
+A plan can serve all demand and still cost more than another feasible plan.
+An operator and an economist may therefore want to review different days.
+
+\vspace{4mm}
+\labeltext{How we study it}
+We rank the same schedules by unmet demand, excess cost, emissions, computing
+time or a balance of all four. We test whether day-ahead
+indicators, such as peak net demand and available storage, anticipate each shortlist.
+\discussion{Which days did your teams flag, and what made each one worth a closer look?}
+\note{We schedule generation and storage with mixed-integer linear programming
+(MILP). Each profile evaluates the same schedule. The economic criterion measures
+cost relative to a feasible reference for the same day. The motivating question
+is how much can be anticipated before the run, at the computing deadline relevant
+to the decision. Dated operator flags and the reasons behind them would provide
+an independent point of comparison.}
+\end{frame}
+
+\begin{frame}[t]
+\slideheading{Paper 2 \quad Comparing solvers}{Which solvers meet each profile's needs?}
+\labeltext{Objective}
+Establish which methods can deliver an acceptable schedule \textbf{within the
+available time}. One user may require that all demand be served. Another may
+also set a ceiling on how much extra the schedule can cost.
+
+\vspace{4mm}
+\labeltext{How we compare them}
+We give each method the same operating days, physical constraints and deadlines.
+We compare direct mixed-integer optimisation, rolling-horizon scheduling and
+two methods that use a graph neural network (GNN) to propose schedules.
+\discussion{What deadline and which service or cost limits would you use in this comparison?}
+\note{The direct method solves the full MILP with HiGHS. The rolling-horizon
+method schedules successive windows. One GNN-based method proposes a single
+candidate. The other uses an energy model to guide the search among several
+candidates. Optimisation repairs candidates when needed. All methods face the
+same physical checks. Cost comparisons use a common feasible reference.}
+\end{frame}
+
+\begin{frame}[t]
+\slideheading{Paper 3 \quad Choosing a solver}{Which solver should we run for a new day?}
+\labeltext{Objective}
+Use what is known \textbf{at decision time} to select one solver for the
+day ahead. The choice must reflect the user's service requirements, cost
+tolerance and deadline.
+
+\vspace{4mm}
+\labeltext{How we would test the choice}
+The router learns from earlier solver comparisons. Given a new forecast and
+the resources available, it chooses one method. On later days, we compare
+its choices with always using the same solver, counting the time spent choosing.
+\discussion{Which forecasts and requirements would the router know when it has to choose?}
+\note{A request might require all demand to be served, with cost minimised
+among schedules that satisfy the requirement. The router estimates how likely
+each method is to meet the request. For a field test, fix the router and the
+reference solver before evaluating a later period. Measure the share of
+acceptable schedules delivered within the full decision deadline.}
+\end{frame}
+
+\begin{frame}[t]
+\slideheading{Discussion with EDF R&D}{Which records would let us replay a day?}
+EDF publishes \href{https://opendata-reunion.edf.fr/datasets/production-d-electricite-par-filiere-et-couts-de-production-au-pas-horaire-974}{\underline{hourly generation by source and average production cost}} for
+La Réunion. Could we link those data to operating records for the same dates?
+
+\vspace{2.4mm}
+{\small
+\archiverow{Day-ahead inputs}{Demand, solar and wind forecasts as originally issued.
+Unit availability, initial storage levels, ramp limits and reserve requirements.}
+\archiverow{Decision record}{The chosen schedule, computing deadline and service criteria.
+Anonymised unit operating costs to price alternative schedules.}
+\archiverow{Observed outcomes}{Metered demand and generation, deviations from the schedule,
+curtailment or unserved energy. Days operators flagged and why.}
+}
+\discussion{Which territory and period could provide both ordinary days and a few well-documented days of system stress?}
+\note{La Réunion is an example of an open-data starting point. EDF and PowDev
+could choose whichever territory and time resolution provide a consistent record.
+For a multi-zone model, an aggregated network with transfer limits would allow us
+to represent constraints on exchanges. Where relevant, forced outages and their
+timing would help explain the differences between the schedule and actual dispatch.
+For paper 1, compare model shortlists with operator flags and reasons. For paper
+2, replay all methods with identical inputs, local constraints and deadlines,
+using a common feasible cost reference. For paper 3, keep a later period
+unseen and time the full routing decision against a fixed method. The published
+average cost provides context. Unit operating and start-up costs, or agreed
+proxies, are needed to cost alternative schedules.}
+\end{frame}
+
+\end{document}

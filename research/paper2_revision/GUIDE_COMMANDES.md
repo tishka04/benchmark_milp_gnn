@@ -173,6 +173,50 @@ Tests de reprise et d'écriture sur des cas synthétiques CPU :
 & "$Project\.venv\Scripts\python.exe" -B -m unittest discover -s "$Project\research\paper2_revision\recovery\tests" -v
 ```
 
+### Changement de version Windows après une mise à jour
+
+Le gel initial compare également la version du système. Une mise à jour Windows
+peut donc provoquer `Environment changed after freeze`, même si Python, les
+bibliothèques, le code et les modèles sont identiques. Une transition de version
+Windows seule peut être enregistrée explicitement, sans remplacer le gel :
+
+```powershell
+& $P2 -Stage RegisterWindowsUpdate
+& $P2 -Stage Resume
+```
+
+L'enregistrement vérifie les sources, les modèles, les versions Python et des
+bibliothèques, les scénarios, leur audit et le verrou final s'il existe. Il
+inventorie les résultats terminaux déjà présents et écrit un amendement signé
+dans `runs/.../recovery/windows_update.json`. Aucun calcul scientifique n'est
+lancé par `RegisterWindowsUpdate`. Les identités et fichiers des essais
+existants restent inchangés : ils ne sont pas rejoués pour un meilleur résultat.
+
+Le correctif accepte uniquement l'environnement cible exact de cet amendement.
+Un changement de bibliothèque, de modèle, de source ou une autre version
+Windows reste bloqué. Chaque nouveau résultat porte les informations réelles
+de son environnement et l'identité du correctif, ajoutées après la mesure ;
+les workers, limites de temps et critères physiques restent ceux du protocole.
+
+**Cela ne démontre pas l'équivalence des performances entre versions Windows.**
+La durée et la probabilité de terminer dans le délai peuvent être affectées.
+Les observations exportées distinguent les environnements ; un audit
+complémentaire accompagne les analyses et identifie les comparaisons appariées
+effectuées sous le même système ou sous des systèmes différents. Les contrastes
+préspécifiés sont conservés, avec une réserve explicite sur l'attribution des
+différences aux méthodes lorsque l'environnement change. La compilation et le
+dossier de reproduction incluent cette déclaration et la provenance associée.
+
+Pour vérifier la reprise sous l'environnement enregistré sans lancer de calcul :
+
+```powershell
+& "$Project\.venv\Scripts\python.exe" -B -m research.paper2_revision.recovery --run "$Project\research\paper2_revision\runs\methods_v1" --stage ReferencesFinal --verify-only
+```
+
+Utiliser le lanceur PowerShell : les anciens appels directs à
+`research.paper2_revision` gardent le contrôle strict du gel d'origine et ne
+prennent pas en compte cet amendement.
+
 Relancer exactement la même étape reprend les calculs manquants. Pour un nouveau
 protocole après modification des sources, fournir un autre dossier à chaque appel :
 

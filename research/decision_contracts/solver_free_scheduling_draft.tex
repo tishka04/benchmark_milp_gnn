@@ -1,0 +1,197 @@
+% Standalone research draft. Compile twice with pdfLaTeX.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\ind}{\mathbf{1}}
+\title{When Do Coordinated Updates Help?\\
+Learning Mixed-Integer Power-System Schedules without a Solver in the Loop}
+\author{Th\'eotime Coudray\\
+\small UMI SOURCE, Universit\'e Paris-Saclay, UVSQ, IRD}
+\date{2 December 2026 \quad\textit{Working draft}}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A neural policy that predicts unit commitments still leaves an operational problem if a second solver must determine the power quantities. We study a direct policy for both decisions on a stylized zonal power system. An arithmetic decoder enforces commitment logic, generator ramps, battery and demand-response energy accounting, and shared transmission capacity for energy and upward reserve. Training uses verified changes to the policy's own schedules, without optimal labels or optimization calls. We ask whether updates transfer beyond their source scenario and whether coordinated changes help beyond single-coordinate moves. In a one-node pilot, selecting updates on several training scenarios reduced held-out cost by 2.16\% relative to selecting by source cost alone, but adding coordinated candidates did not improve that pilot. Across two three-zone, 24-hour test portfolios, allowing coordinated candidates under the same screening protocol reduced cost by 4.9--8.4\% relative to a masked control. These gains are against learned baselines, not optimal schedules. A separate mixed-integer reference shows substantial remaining gaps and a failure of the learned schedules to exploit congested transfers.
+\end{abstract}
+\noindent\textbf{Keywords:} unit commitment; decision-focused learning; mixed-integer scheduling; flexibility; reserve deliverability.
+
+\section{Introduction}
+
+A commitment decision has limited value on its own if the operator still needs a second optimization to decide how much electricity to produce, store, or move between zones. Conversely, producing all quantities directly is useful only if the schedule respects its physical constraints. Ramping limits connect one hour to the next, postponed consumption reappears before the horizon ends, and a line used for energy cannot simultaneously carry the same capacity as upward reserve.
+
+We ask two questions. First, can a policy learn discrete and continuous schedules using only checks of its own decisions? Second, when do coordinated training interventions improve that policy, once the candidate pool and the rule that screens updates on other scenarios are distinguished? A proposal may be better on its source scenario yet produce a worse shared policy. We contribute (i) an arithmetic representation of complete zonal schedules with explicit shortfall accounting, (ii) a decision-based training protocol for cost-verified joint targets, and (iii) controlled comparisons with a separate mixed-integer linear programming (MILP) reference. We do not claim a general MILP solver or an optimality guarantee for the learned policy.
+
+\section{Related work}
+
+Decision-focused prediction optimizes upstream predictions for the quality of downstream decisions \cite{donti2017,elmachtoub2022}. Here the learned object is the schedule itself, not a forecast or cost vector sent to a solver. Constraint-completion methods such as DC3 \cite{donti2021} motivate treating physical constraints in the output construction. Our decoder is an explicit, problem-specific construction without an iterative correction step. Friesen and Domingos \cite{friesen2018} study feasible targets in hard-threshold networks. The binary head update here uses the elementary minimum-norm margin projection familiar from passive-aggressive learning \cite{crammer2006}; the contribution is not a new projection theorem. Recent work includes mixed-integer neural solvers that retain exact linear recourse \cite{huang2026} and joint commitment--dispatch predictors with deterministic feasibility repair \cite{doan2026}. We investigate a different trade-off: structural feasibility with explicit shortfall variables, analytical weight changes, and no optimization solver in the training or inference loop.
+
+\section{Scheduling model and constructive decoder}
+
+A scenario $\xi$ specifies hourly zonal load $d_{zt}$, available renewable production $\bar w_{zt}$, and initial battery charge $e_{z0}$. An incidence matrix $A$ maps signed line flows to zonal net imports. Generators choose $u_{it}\in\{0,1\}$, supply $p_{it}$, and provide upward reserve $r_{it}$. Let $w$ denote used renewables, $c$ and $h$ battery charge and discharge, $a$ and $q$ demand deferral and recovery, $b$ emergency energy, and $\ell$ spillage. The one-hour zonal balance is
+\begin{equation}
+ \sum_{i\in z}p_{it}+w_{zt}+(Af_t)_z+b_{zt}
+ =d_{zt}-a_{zt}+q_{zt}+c_{zt}-h_{zt}+\ell_{zt}.
+ \label{eq:balance}
+\end{equation}
+The objective includes startup and online charges, fuel, deferral, procured reserve, emergency energy, spill, and reserve shortfall.
+
+\paragraph{Commitment and ramps.}
+A binary command can start a unit only if its minimum run fits in the remaining horizon; an accepted start latches commitment for that duration. With both ramp rates positive and $p_{i0}=0$, the allowed production satisfies $0\le p_{it}\le P_i u_{it}$ and $-R_i^-\le p_{it}-p_{i,t-1}\le R_i^+$. Let $\tau_i(t)$ be the next scheduled off hour, when it exists. Set $H_{it}=\min\{P_i,(\tau_i(t)-t)R_i^-\}$ while on before that hour, $H_{it}=P_i$ when on without a future stop, and $H_{it}=0$ when off. The output head chooses a point in
+\[
+ [\max\{0,p_{i,t-1}-R_i^-\},\ \min\{H_{it},p_{i,t-1}+R_i^+\}].
+\]
+The remaining-hour bound anticipates the forced ramp down; production is not adjusted after the schedule is emitted.
+
+\paragraph{Batteries and demand response.}
+Storage obeys $e_{zt}=e_{z,t-1}+\eta c_{zt}-h_{zt}/\eta$ and $e_{zT}=e_{z0}$. The decoder intersects the one-period reachable interval with the states that can return to $e_{z0}$ before $T$. A signed state change determines charge or discharge, but not both. Demand response satisfies
+\begin{equation}
+ B_{zt}=B_{z,t-1}+a_{zt}-q_{zt},\qquad
+ 0\le B_{zt}\le \bar B_z,\qquad B_{z0}=B_{zT}=0 .
+ \label{eq:debt}
+\end{equation}
+With a constant hourly recovery ceiling $\bar q_z$, the decoder restricts $B_{zt}$ to
+\[
+ [\max\{0,B_{z,t-1}-\bar q_z\},\
+ \min\{\bar B_z,B_{z,t-1}+\bar a_{zt},(T-t)\bar q_z\}].
+\]
+It then splits the signed change into nonnegative $a$ and $q$. All postponed demand is recovered \emph{in the same zone}, not merely in aggregate.
+
+\paragraph{Energy and reserve delivery.}
+We use a lossless zonal transport model on a chain. A unit's reserve cannot exceed either unused capacity or upward ramp capability over a half-hour activation window $\delta$. Scheduled energy $f$ and reserve transfers $g$ obey
+\begin{align}
+ 0&\le r_{it}\le\min\{P_i u_{it}-p_{it},\delta R_i^+\},\\
+ |f_{lt}|+|g_{lt}|&\le F_l,\qquad
+ \sum_{i\in z}r_{it}+(Ag_t)_z+\sigma_{zt}\ge Q_{zt}.
+ \label{eq:reserve}
+\end{align}
+The line inequality conservatively protects capacity for activation; this is not an AC or contingency model. Reserve is exported from locally procured reserves only; imported reserve is not resold. Line-by-line arithmetic bounds each export by local reserve remaining and unused line capacity. The residual shortfall $\sigma$ is reported and priced; it is not delivered reserve. The decoder uses bounded renewables and accounts for any remaining energy deficit or surplus with explicit $b$ or $\ell$. Algebraic feasibility is not a guarantee of adequacy without emergency resources.
+
+\begin{proposition}
+For the stated chain model with explicit emergency, spillage and reserve-shortfall variables, the decoder emits schedules satisfying the energy balance, battery and demand-response terminal conditions, ramp and commitment rules, and the reserve conditions in \eqref{eq:reserve}.
+\end{proposition}
+\begin{proof}
+The latch enforces minimum run lengths. Between two on hours the upper envelope cannot fall by more than $R_i^-$; before an off hour it is at most $R_i^-$. This and the preceding induction bound on $p$ make the production interval nonempty. The one-step battery and debt intervals are intersected with the backward-reachable terminal sets, so induction gives the terminal equalities. Reserve export decreases a nonnegative local residual on each processed edge and is bounded by that edge's unused capacity. The positive and negative parts of the energy residual enforce \eqref{eq:balance}; the positive part of the reserve deficit enforces the final inequality in \eqref{eq:reserve}. None of these operations chooses quantities by solving a cost-minimization problem.
+\end{proof}
+
+\section{Learning from verified schedule changes}
+
+Let $\phi(\xi)$ be a fixed random $\tanh$ feature map with an appended intercept. The policy heads emit integer commands $\ind\{W_b\phi(\xi)\ge0\}$ and bounded real controls $\clip(W_c\phi(\xi),0,1)$. A \emph{contract} is a full proposed action, its decoded schedule and its source-scenario cost. A single-coordinate edit changes one policy control, not necessarily one physical variable: the decoder can transmit that edit to several quantities. A coordinated edit changes multiple controls at once.
+
+On each source scenario, we generate a bounded candidate pool, verify the source cost improvement, and apply an analytical update to each shortlisted target. For a changed binary target with sign $s\in\{-1,1\}$ and margin $\kappa>0$, the one-row update is
+\[
+ w'_b=w_b+\frac{s[\kappa-s w_b^{\top}\phi]_+}{\lVert\phi\rVert^2}\phi .
+\]
+For a real target $y$ on a changed coordinate, the analogous move is $(y-w_c^\top\phi)\phi/\lVert\phi\rVert^2$. Unchanged output coordinates do not require new logits. Both are one-example projections with the features fixed; the representation is not trained. A new forward pass checks that the proposed update realizes the selected action and reproduces the source cost.
+
+We assess the same updated weights on five nearby training scenarios, selected in normalized feature space. A candidate is eligible if the cost falls by at least 1 euro on at least three support scenarios and falls on average across all five. Among eligible updates we choose the largest mean support gain. The evaluation set plays no role in this selection. Screening uses arithmetic cost and checks of physical constraints only, not a MILP oracle.
+
+\section{Experiments and results}
+
+\subsection{Local complementarity and transfer}
+
+A one-unit two-period example separates complementarity from learning. A unit costs 2,000 euros to start, costs 20 euros/MWh to run, has a 10 MW hourly ramp, and can supply up to 20 MW. With 20 MW of load in each hour and emergency energy at 100 euros/MWh, the four commitment costs are 4,000, 5,200, 5,200 and 3,600 euros for $00,10,01,11$. A single flip cannot improve $00$, while the joint move saves 400 euros. This is a property of the cost landscape, not evidence that the learned update transfers.
+
+We ran a separate one-zone forced-update comparison from the same weights. In the 61 paired episodes for which the best sampled group beat the best sampled single move by the required margin, the group saved 328 euros on the source on average, versus 192 euros for the single move. On held-out scenarios the very same updates \emph{raised} mean cost by 28 and 14 euros, respectively, against no update. In a subsequent five-portfolio pilot (160 distinct held-out scenarios), screening updates on five training neighbors lowered mean held-out cost from 11,652 to 11,400 euros after two passes (2.16\%). At the same screen in a new one-zone ablation, adding coordinated candidates raised mean cost from 11,788 to 11,883 euros; single-coordinate moves won 13 of 15 paired training runs. These exploratory experiments motivate a cross-scenario screen and a separate test of the move family.
+
+\subsection{Three-zone 24-hour controlled comparison}
+
+The network is a three-zone chain with one thermal unit per zone, storage, energy-neutral demand response, and reserve. We compare a looser and a tighter parameter regime using identical scenarios within each portfolio. The tighter regime jointly changes ramp rates (14 MW/h up and 12 down, versus 75 in each direction), minimum run (three hours versus one), line capacity (17 versus 70 MW), demand debt capacity (24 versus 80 MWh), and hourly recovery (7 versus 20 MW). These settings define regimes; they do not let us estimate a separate effect of each constraint.
+
+Each of two independent synthetic portfolios has 28 training and 24 held-out day profiles. We use three paired initializations and one pass through training. The four arms are a frozen starting policy, an isolated-move pool, a mixed pool which permits only singles to be selected (\emph{masked}), and the same mixed-pool rule which also permits grouped moves. All trained arms evaluate 24 candidates at the source per step and project at most four shortlisted candidates for the same five-scenario screen; realized support evaluation counts can differ. The masked and mixed arms see identical candidates at identical policy states and seeds. Their realized lists need not remain identical after the weight trajectories diverge. The mixed pool contains thermal ramp blocks, paired debt controls and joint energy--reserve transfer controls.
+
+\begin{table}[htbp]\centering
+\caption{Mean held-out cost (thousand euros per episode), with three paired initializations per row. The last column is the percentage reduction against the corresponding masked arm, not an optimality gap.}
+\label{tab:matched}
+\begin{tabular}{llrrrrr}
+\toprule
+Portfolio & Regime & Frozen & Isolated & Masked & Mixed & Reduction (\%)\\
+\midrule
+A & Loose & 319.2 & 315.6 & 301.4 & 281.8 & 6.5 \\
+A & Tight & 499.3 & 437.4 & 429.2 & 393.2 & 8.4 \\
+B & Loose & 306.3 & 303.3 & 291.4 & 277.2 & 4.9 \\
+B & Tight & 483.5 & 425.4 & 407.5 & 374.6 & 8.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The mixed policy is cheaper than the masked policy in all twelve paired runs. The gain is larger in the tighter regime in both portfolios, but the regimes change several model parameters together. The largest savings are in emergency-energy use, not in clearing transmission congestion. For example, in the tight regime of portfolio A, emergency energy falls from 989.4 to 818.1 MWh per day relative to the mask, while reserve shortfall rises from 60.31 to 60.86 MW-hours of hourly reserve requirement. These results are not a uniform service improvement.
+
+\subsection{Independent MILP reference}
+
+After training and inference, we solve a sparse MILP on the same 24 test days of portfolio A for each regime, using a five-second cap per instance and a 0.01\% relative solver-gap target. Start indicators and storage modes enforce commitment and charge/discharge logic. Flow and reserve signs are represented with linear capacity inequalities. Every returned schedule is checked with the independent arithmetic verifier. The MILP never supplies actions, labels, or candidate evaluations to the learned policy.
+
+\begin{table}[htbp]\centering
+\small
+\caption{Offline reference on portfolio A. Costs are thousand euros per day. The cost ratio uses the reference incumbent (and so is a lower bound on the ratio to the optimum). Binding line counts are per day across edges and hours. Shortfall is accumulated across hours, in MW-hours.}
+\label{tab:ref}
+\begin{tabular}{lrrrrrr}
+\toprule
+Regime & MILP interval & Mixed cost & Cost ratio & \multicolumn{2}{c}{Binding energy limits} & Shortfall\\
+& & & & MILP & Mixed & Mixed\\
+\midrule
+Loose & 99.540--99.541 & 281.8 & 2.83 & 0.29 & 0.00 & 1.87 \\
+Tight & 132.999--133.003 & 393.2 & 2.96 & 32.96 & 0.00 & 60.86 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All 48 offline runs meet the specified gap target. The near-coincidence of the bounds makes the remaining policy gap unambiguous: lower cost than another learned policy is not cost close to the optimizer. In the tight setting the reference binds more than 32 energy-flow limits per day on average, whereas the learned policy binds none. The reference also binds shared reserve headroom on lines about 6.7 times per day. This diagnosis points toward inadequate learning of spatial transfers rather than a failure to represent the constraints. The result does not establish that the specific joint energy--reserve moves are responsible for the training benefit.
+
+\section{Discussion and conclusion}
+
+A coordinated move is valuable only in relation to a representation and an update rule. A single decoder coordinate can already move several physical quantities through the balance or battery trajectory. On small problems that induced coordination can be enough; on the larger synthetic chain the additional candidate family helps relative to the mask tested here. A large source gain can fail to generalize if the resulting change in shared weights harms other situations. Screening the weight change on separate training cases is therefore conceptually different from merely choosing a stronger local target.
+
+The experiments have limited breadth: two independent portfolios are not twelve independent datasets, and an initialization does not create new held-out weather or demand. Data are synthetic, the feature representation is fixed, reserve is a conservative single-product abstraction, and the chain is not a realistic transmission system. Feasibility by construction includes expensive emergency energy and reserve shortfall and does not guarantee either acceptable cost or adequate service. An economic dispatch heuristic within the same decoder and a test removing individual coordinated move families at equal sampling cost would provide stronger baselines. Congestion-aware support selection and explicit priorities for energy and reserve shortfalls merit separate tests.
+
+A policy can produce both the binary and continuous parts of a stylized power-system schedule without optimization calls during training or inference. In our experiments, screening the proposed weight change on several scenarios helps transfer, and coordinated moves confer a replicated relative cost benefit on a synthetic three-zone system. The policies nevertheless remain substantially more expensive than the MILP reference. The immediate research question is whether a direct policy can learn to exploit the operational couplings that the reference consistently uses.
+
+\appendix
+\section{Reproducibility details}
+
+The two matched three-zone datasets use generator seeds 1601 and 1877; the corresponding training and test profile generators are spawned separately. Training profile statistics set the input normalization. Features are a 32-wide fixed random $\tanh$ representation with an intercept; only the two output heads change. The margin is 0.1. The energy response cap is 12 MW or 30\% of zone load, whichever is smaller. Storage has 30 MWh capacity, a 15 MW power limit, and 0.92 efficiency in each direction. Synthetic costs are 28, 51, and 74 euros/MWh for the three units, 35 euros per scheduled hour, and 250, 330, and 410 euros per start. Emergency energy and spill are priced at 320 and 80 euros/MWh. The reserve requirement is 10\% of original zonal load; reserve is priced at 3 euros per MW for each hour, and reserve shortfall at 160 euros per MW for each hour. Deferral costs 5 euros/MWh. These are experimental parameters, not calibrated tariffs. The same cost is used for all methods and the reference.
+
+\begin{thebibliography}{9}
+\bibitem{donti2017}
+P. Donti, B. Amos, and J. Z. Kolter (2017).
+Task-based end-to-end model learning in stochastic optimization.
+\textit{Advances in Neural Information Processing Systems}, 30.
+\href{https://arxiv.org/abs/1703.04529}{Preprint}.
+\bibitem{elmachtoub2022}
+A. N. Elmachtoub and P. Grigas (2022). Smart Predict, then Optimize.
+\textit{Management Science}, 68(1), 9--26.
+\href{https://doi.org/10.1287/mnsc.2020.3922}{DOI}.
+\bibitem{donti2021}
+P. L. Donti, D. Rolnick, and J. Z. Kolter (2021).
+DC3: A learning method for optimization with hard constraints.
+\textit{International Conference on Learning Representations}.
+\href{https://arxiv.org/abs/2104.12225}{Preprint}.
+\bibitem{friesen2018}
+A. L. Friesen and P. Domingos (2018).
+Deep learning as a mixed convex-combinatorial optimization problem.
+\textit{International Conference on Learning Representations}.
+\href{https://openreview.net/forum?id=B1Lc-Gb0Z}{Conference record}.
+\bibitem{crammer2006}
+K. Crammer, O. Dekel, J. Keshet, S. Shalev-Shwartz, and Y. Singer (2006).
+Online passive-aggressive algorithms.
+\textit{Journal of Machine Learning Research}, 7, 551--585.
+\href{https://jmlr.org/papers/v7/crammer06a.html}{Journal article}.
+\bibitem{huang2026}
+Y. Huang, S. Feng, and Y. Yang (2026).
+Unsupervised neural Langevin sampler for mixed integer linear programming.
+\textit{Proceedings of the 43rd International Conference on Machine Learning},
+PMLR 306, 46553--46567.
+\href{https://proceedings.mlr.press/v306/huang26j.html}{Conference record}.
+\bibitem{doan2026}
+H. T. Doan, Y. Lim, and H. Kim (2026).
+Feasibility-aware learning for network-constrained unit commitment.
+\textit{arXiv preprint 2611.11101}.
+\href{https://arxiv.org/abs/2611.11101}{Preprint}.
+\end{thebibliography}
+\end{document}
+
